@@ -88,16 +88,93 @@ Two things follow:
    which counts frames. Every decode is now verified against it, so a truncation
    can never pass silently again.
 
+### Model selection — built this session
+Matt chose Turbo as the default and asked how to future-proof against a future
+v4. The answer implemented: **a model reference is a string, never an enum.**
+
+Three ways to get a model, in increasing order of future-proofing:
+```
+--model large-v3-turbo            catalog id
+--download large-v3-turbo-q8      fetch a catalog model
+--model C:\path\to\ggml-v4.bin    ANY ggml file, catalog or not
+```
+The last is the real escape hatch — the day a v4 ships, a user downloads it and
+points the app at it with no release from us. Verified: `ggml-small.bin` is
+deliberately *not* in the catalog, yet the app finds it, reads its header, and
+reports "Multilingual Whisper model (v1/v2 family)" correctly.
+
+| File | Role |
+|---|---|
+| `Models/ModelCatalog.cs` | JSON-backed model list; compiled-in default, explicit (never background) refresh from a URL |
+| `Models/ModelDownloader.cs` | Resumable, SHA-256 verified, atomic. Reports via `IProgress<T>` |
+| `Models/ModelManager.cs` | Header validation, resolution, actionable errors |
+| `ModelCommands.cs` | Console front-end — presentation only |
+
+**Phase 4 note:** the WinUI model picker should bind to these same services.
+`IProgress<DownloadProgress>` is the seam — swap the console progress bar for a
+XAML one. Do not reimplement the logic behind the UI.
+
+**Phase 5 note:** MSIX install directories are **read-only**, so models cannot
+live next to the .exe and must not be bundled (nobody wants a 3 GB installer).
+`ModelManager.DefaultModelFolder` puts them in `%LOCALAPPDATA%\RadioTranscriber\Models`.
+This forces a first-run "download a model" step, which is wanted anyway.
+
+**The one honest limit:** a genuinely new *architecture* may need a newer
+whisper.cpp than the bundled one — large-v3-turbo needed exactly that when it
+launched. Can't be prevented. `ModelManager.ExplainLoadFailure` turns it into
+"this model needs a newer engine, please update the app" instead of a native
+crash. Fix is a Whisper.net version bump.
+
+### Quantization evidence
+Both quantized Turbo variants were downloaded through our own downloader and
+benchmarked on the same 25 clips.
+
+| Model | Size | GPU xRT | Transcripts identical to full Turbo |
+|---|---|---|---|
+| Turbo (full) | 1.5 GB | 6.0× | — |
+| Turbo q8_0 | 834 MB | 6.6× | **22 / 25** |
+| Turbo q5_0 | 547 MB | 6.9× | 14 / 25 |
+
+q8_0 is a genuinely cheap win — 46% smaller, slightly *faster*, near-identical
+output. **q5_0 is not recommended**: it reintroduces the same failure that
+disqualified `small`, splitting "Carefree Circle" into "Care Free Circle", which
+breaks address search. Both catalog descriptions now state these numbers rather
+than making vague claims.
+
+Interesting: q5 was *better* on one clip — "Colorado Temp-Tag" where full Turbo
+said "Temp Tech". On a traffic stop, temp tag is almost certainly correct.
+Quantization damage is not uniformly downward, which is why per-clip comparison
+matters more than a single accuracy score.
+
+### Gotcha found and fixed
+`.gitignore` had `models/` unanchored. Git applies such patterns at *every*
+level, so it also matched `src/RadioTranscriber.EngineProto/Models/` and
+silently excluded the three model-management source files. A fresh clone would
+not have compiled. Fixed by anchoring to `/models/`; verified by cloning to a
+temp folder and building clean. **Anchor directory ignores with a leading slash.**
+
 ### What's in the repo
 ```
 src/RadioTranscriber.EngineProto/
   AudioPipeline.cs        decode → normalize → trim silence (librosa-matched)
   TranscriptionEngine.cs  Whisper.net wrapper, backend pinning, watchdog
+  ModelCommands.cs        console front-end for model management
+  Models/
+    ModelCatalog.cs       the model list (data, not code)
+    ModelDownloader.cs    resumable + verified downloads
+    ModelManager.cs       validation, resolution, custom paths
   Program.cs              CLI + benchmark harness
 tools/
-  get-models.ps1          downloads the 3 models (~4.9 GB, gitignored)
+  get-models.ps1          downloads models (~4.9 GB, gitignored)
   run-benchmark.ps1       runs the 6-way matrix, writes CSV
 benchmark-results/        raw CSVs (gitignored)
+```
+
+Try the model management:
+```
+EngineProto --list-models
+EngineProto --download large-v3-turbo-q8
+EngineProto --model large-v3-turbo --input <folder> --count 25
 ```
 Code is commented for a C# newcomer — it explains the C# idioms as well as the
 domain reasoning.
@@ -109,8 +186,7 @@ dotnet build RadioTranscriber.sln -c Release
 ```
 
 ### Next session — Phase 2 (engine complete)
-1. **Confirm the default model** (recommendation: large-v3-turbo).
-2. Folder watcher over the recordings directory.
+1. Folder watcher over the recordings directory.
 3. Filename parsing: `YYYYMMDD_HHMMSS<System>__TO_<tg>_FROM_<radio>.wav|mp3`,
    plus conventional/analog detection (no TO_/FROM_, identified by channel name).
 4. Alert keyword matching (high/medium/low), ported from `alert_manager.py`.
@@ -118,10 +194,14 @@ dotnet build RadioTranscriber.sln -c Release
    "rough transcription" flag in the UI later.
 
 ### Open questions for Matt
-- **Which model ships as the default?** (see recommendation above)
-- Should the app expose a model picker in Settings, or decide automatically from
-  detected hardware? A machine with no usable GPU would need `small` to keep up
-  at all — but `small` gets county names wrong, which may make "no GPU" simply
-  unsupported. Worth deciding before Phase 4.
+- **Is a machine without a usable GPU supported at all?** CPU runs at 0.3–0.4×
+  on any Turbo variant — it would fall permanently behind. `small` would keep up
+  but gets county and street names wrong. So "no GPU" may simply be unsupported,
+  which is a positioning decision rather than a technical one. Needs answering
+  before Phase 4 (what the Settings page offers) and Phase 6 (system requirements
+  on the sales page).
+- Should the catalog-refresh URL point somewhere real? The code supports it and
+  it is wired to be explicit/user-triggered only, but no URL is configured yet.
+  Not needed until there is a model worth adding mid-release.
 - Do you want to switch SDRTrunk back to CBR now that VBR is proven to work, or
   leave it? No longer a correctness issue either way.

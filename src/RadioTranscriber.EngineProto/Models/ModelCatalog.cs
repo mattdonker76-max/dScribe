@@ -115,7 +115,7 @@ public sealed class ModelCatalog
                 Url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin",
                 SizeBytes: 874_188_075,
                 Sha256: "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1",
-                Summary: "Nearly half the size of Turbo with very little accuracy loss. Good for limited disk or memory."),
+                Summary: "Nearly half the size of Turbo. Matched full Turbo on 22 of 25 test clips. Good for limited disk or memory."),
 
             new ModelInfo(
                 Id: "large-v3-turbo-q5",
@@ -124,7 +124,9 @@ public sealed class ModelCatalog
                 Url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
                 SizeBytes: 574_041_195,
                 Sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
-                Summary: "Smallest option. Noticeably more compression than 8-bit; check accuracy on your own traffic."),
+                Summary: "Smallest option, but measurably less accurate: matched full Turbo on only 14 of 25 test clips " +
+                         "and split a street name ('Care Free Circle' for 'Carefree Circle'), which harms address search. " +
+                         "Choose 8-bit unless disk space is genuinely tight."),
 
             new ModelInfo(
                 Id: "large-v3",
