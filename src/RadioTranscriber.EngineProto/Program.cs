@@ -2,9 +2,10 @@
 // Program.cs -- Phase 1 engine prototype.
 //
 // Runs the full pipeline (decode -> trim silence -> normalize -> transcribe)
-// over a batch of real recordings and reports how long each stage took.
+// over a batch of real recordings and reports how long each stage took, and
+// provides the model management commands (list / download).
 //
-// The question this program exists to answer is whether the Arc 140V can
+// The question the benchmark exists to answer is whether the Arc 140V can
 // transcribe radio traffic comfortably faster than real time. Everything is
 // reported in "xRT" (times real time): audio seconds divided by processing
 // seconds. 1.0x means it exactly keeps up with the radio; 10x means ten
@@ -21,11 +22,79 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using RadioTranscriber.EngineProto;
+using RadioTranscriber.EngineProto.Models;
 
 // "args" is provided automatically by top-level statements: the command line
 // arguments, same as Python's sys.argv[1:].
 var options = CliOptions.Parse(args);
 if (options is null) return 1;   // Parse already printed the reason why.
+
+// --- Model services ---------------------------------------------------------
+// These are constructed the same way the WinUI app will construct them in
+// Phase 4. Nothing below this point knows where a model came from.
+
+using var http = new HttpClient
+{
+    // Model downloads run to gigabytes and can legitimately take many minutes.
+    // The default 100-second timeout would abort them, so cancellation is
+    // handled through the CancellationToken instead.
+    Timeout = Timeout.InfiniteTimeSpan,
+};
+
+var modelFolder = options.ModelFolder ?? ModelManager.DefaultModelFolder;
+
+// A catalog file in the model folder overrides the built-in list, which is how
+// new models can appear without shipping a new build of the app.
+var catalog = await ModelCatalog.LoadAsync(Path.Combine(modelFolder, "models.json"));
+var modelManager = new ModelManager(catalog, new ModelDownloader(http), modelFolder);
+
+// Ctrl+C should cancel a download cleanly, leaving the partial file for resume,
+// rather than killing the process mid-write.
+using var cancellation = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;              // stop the runtime killing us immediately
+    cancellation.Cancel();
+};
+
+// --- Commands that don't run the benchmark ---------------------------------
+
+if (options.ListModels)
+{
+    ModelCommands.List(modelManager);
+    return 0;
+}
+
+if (options.DownloadModel is not null)
+{
+    return await ModelCommands.DownloadAsync(modelManager, options.DownloadModel, cancellation.Token);
+}
+
+// --- Benchmark --------------------------------------------------------------
+
+if (options.ModelReference is null || options.Input is null)
+{
+    Console.Error.WriteLine("--model and --input are both required to run the benchmark.");
+    CliOptions.PrintUsage();
+    return 1;
+}
+
+// Turn whatever the user asked for -- a catalog id or a path to any .bin -- into
+// a real file. This is the only place that mapping happens.
+string modelPath;
+try
+{
+    modelPath = await modelManager.ResolveAsync(
+        options.ModelReference,
+        options.AllowDownload,
+        null,
+        cancellation.Token);
+}
+catch (ModelNotAvailableException ex)
+{
+    Console.Error.WriteLine(ex.Message);
+    return 1;
+}
 
 var clips = ResolveClips(options.Input, options.Count, options.MinKilobytes);
 if (clips.Count == 0)
@@ -40,125 +109,138 @@ TranscriptionEngine.SelectBackend(options.Backend);
 Console.WriteLine("=========================================================");
 Console.WriteLine(" Radio Transcriber - engine prototype benchmark");
 Console.WriteLine("=========================================================");
-Console.WriteLine($" Model     : {Path.GetFileName(options.ModelPath)}");
+Console.WriteLine($" Model     : {Path.GetFileName(modelPath)}");
 Console.WriteLine($" Backend   : {options.Backend} (requested)");
 Console.WriteLine($" Threads   : {options.Threads}");
 Console.WriteLine($" Clips     : {clips.Count}");
 Console.WriteLine();
 
-using var engine = new TranscriptionEngine(options.ModelPath, options.Threads);
-
-// Report what actually loaded, not what we asked for. If a GPU run does not
-// print "Vulkan" here, every number below it is a CPU number and the whole
-// comparison is worthless.
-Console.WriteLine($" Loaded    : {engine.LoadedLibrary?.ToString() ?? "unknown"}");
-Console.WriteLine($" Model load: {engine.ModelLoadTime.TotalSeconds:F2} s");
-Console.WriteLine();
-
-// The very first inference pays one-off costs: compiling GPU shaders,
-// allocating buffers, warming caches. That cost is real, but it is paid once
-// per app start rather than once per clip, so measuring it separately keeps it
-// from being smeared across the per-clip results and making them look worse
-// than steady-state performance actually is.
-Console.WriteLine("Warming up (first inference pays one-off setup costs)...");
-var warmupClip = clips[0];
-var warmupDecode = AudioPipeline.Decode(warmupClip.FullName);
-var warmupSamples = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(warmupDecode.Samples));
-var warmup = await engine.TranscribeAsync(warmupSamples, warmupDecode.DecodedDuration);
-Console.WriteLine($"Warm-up took {warmup.Elapsed.TotalSeconds:F2} s on a {warmupDecode.DecodedDuration.TotalSeconds:F1} s clip.");
-Console.WriteLine();
-
-var results = new List<ClipResult>();
-var overall = Stopwatch.StartNew();
-
-foreach (var clip in clips)
+TranscriptionEngine engine;
+try
 {
-    // One clip failing should not abandon the whole benchmark run, so each
-    // iteration is wrapped individually and failures are reported and skipped.
-    try
-    {
-        // --- Stage 1: decode ------------------------------------------------
-        var decodeWatch = Stopwatch.StartNew();
-        var decoded = AudioPipeline.Decode(clip.FullName);
-        decodeWatch.Stop();
-
-        if (decoded.Samples.Length == 0)
-        {
-            Console.WriteLine($"  [skip] {clip.Name}: decoded to zero samples");
-            continue;
-        }
-
-        // This is the guard against the bug that broke the Python version. It
-        // should never fire; if it does, we are losing audio and any transcript
-        // from this clip is incomplete.
-        if (decoded.LengthMismatchSuspected)
-        {
-            Console.WriteLine(
-                $"  [warn] {clip.Name}: decoded {decoded.DecodedDuration.TotalSeconds:F2}s but the file " +
-                $"contains {decoded.ExpectedDuration.TotalSeconds:F2}s - TRUNCATED DECODE");
-        }
-
-        // --- Stage 2: normalize and trim silence ----------------------------
-        var prepWatch = Stopwatch.StartNew();
-        var prepared = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(decoded.Samples));
-        prepWatch.Stop();
-
-        // --- Stage 3: transcribe --------------------------------------------
-        // Timed inside TranscriptionEngine so the figure covers inference only.
-        var result = await engine.TranscribeAsync(prepared, decoded.DecodedDuration);
-
-        // xRT is measured against the ORIGINAL audio duration, not the trimmed
-        // length. That is the honest number: what matters operationally is how
-        // much radio time the app can keep up with, and silence removal making
-        // the job smaller is part of why it keeps up.
-        var audioSeconds = decoded.DecodedDuration.TotalSeconds;
-        var endToEnd = decodeWatch.Elapsed + prepWatch.Elapsed + result.Elapsed;
-
-        results.Add(new ClipResult(
-            clip.Name,
-            audioSeconds,
-            decodeWatch.Elapsed.TotalMilliseconds,
-            prepWatch.Elapsed.TotalMilliseconds,
-            result.Elapsed.TotalMilliseconds,
-            endToEnd.TotalMilliseconds,
-            result.Rough,
-            result.Text));
-
-        var xrt = result.Elapsed.TotalSeconds > 0 ? audioSeconds / result.Elapsed.TotalSeconds : 0;
-        var roughFlag = result.Rough ? " [ROUGH]" : "";
-
-        // The numbers after the comma in {x,6:F1} are alignment and format:
-        // pad to 6 characters, one decimal place. It keeps the columns lined up.
-        Console.WriteLine($"  {audioSeconds,6:F1}s audio -> {result.Elapsed.TotalMilliseconds,7:F0} ms  ({xrt,6:F1}x){roughFlag}  {clip.Name}");
-
-        if (!options.Quiet)
-        {
-            // Speed is only half the go/no-go decision -- the transcripts have
-            // to be usable too, so print them for eyeballing.
-            var text = string.IsNullOrWhiteSpace(result.Text) ? "(no speech detected)" : result.Text;
-            Console.WriteLine($"      \"{text}\"");
-        }
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"  [fail] {clip.Name}: {ex.GetType().Name}: {ex.Message}");
-    }
+    engine = new TranscriptionEngine(modelPath, options.Threads);
 }
-
-overall.Stop();
-
-if (results.Count == 0)
+catch (ModelNotAvailableException ex)
 {
-    Console.Error.WriteLine("Every clip failed - nothing to report.");
+    // This is where "the model needs a newer engine" surfaces as a sentence a
+    // user can act on, rather than as a native crash.
+    Console.Error.WriteLine(ex.Message);
     return 1;
 }
 
-PrintSummary(options, engine, results, overall.Elapsed);
-
-if (options.CsvPath is not null)
+using (engine)
 {
-    WriteCsv(options, engine, results);
-    Console.WriteLine($"CSV written to {options.CsvPath}");
+    // Report what actually loaded, not what we asked for. If a GPU run does not
+    // print "Vulkan" here, every number below it is a CPU number and the whole
+    // comparison is worthless.
+    Console.WriteLine($" Loaded    : {engine.LoadedLibrary?.ToString() ?? "unknown"}");
+    Console.WriteLine($" Model load: {engine.ModelLoadTime.TotalSeconds:F2} s");
+    Console.WriteLine();
+
+    // The very first inference pays one-off costs: compiling GPU shaders,
+    // allocating buffers, warming caches. That cost is real, but it is paid once
+    // per app start rather than once per clip, so measuring it separately keeps
+    // it from being smeared across the per-clip results and making them look
+    // worse than steady-state performance actually is.
+    Console.WriteLine("Warming up (first inference pays one-off setup costs)...");
+    var warmupDecode = AudioPipeline.Decode(clips[0].FullName);
+    var warmupSamples = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(warmupDecode.Samples));
+    var warmup = await engine.TranscribeAsync(warmupSamples, warmupDecode.DecodedDuration);
+    Console.WriteLine($"Warm-up took {warmup.Elapsed.TotalSeconds:F2} s on a {warmupDecode.DecodedDuration.TotalSeconds:F1} s clip.");
+    Console.WriteLine();
+
+    var results = new List<ClipResult>();
+    var overall = Stopwatch.StartNew();
+
+    foreach (var clip in clips)
+    {
+        // One clip failing should not abandon the whole benchmark run, so each
+        // iteration is wrapped individually and failures are reported and skipped.
+        try
+        {
+            // --- Stage 1: decode --------------------------------------------
+            var decodeWatch = Stopwatch.StartNew();
+            var decoded = AudioPipeline.Decode(clip.FullName);
+            decodeWatch.Stop();
+
+            if (decoded.Samples.Length == 0)
+            {
+                Console.WriteLine($"  [skip] {clip.Name}: decoded to zero samples");
+                continue;
+            }
+
+            // This is the guard against the bug that broke the Python version.
+            // It should never fire; if it does, we are losing audio and any
+            // transcript from this clip is incomplete.
+            if (decoded.LengthMismatchSuspected)
+            {
+                Console.WriteLine(
+                    $"  [warn] {clip.Name}: decoded {decoded.DecodedDuration.TotalSeconds:F2}s but the file " +
+                    $"contains {decoded.ExpectedDuration.TotalSeconds:F2}s - TRUNCATED DECODE");
+            }
+
+            // --- Stage 2: normalize and trim silence ------------------------
+            var prepWatch = Stopwatch.StartNew();
+            var prepared = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(decoded.Samples));
+            prepWatch.Stop();
+
+            // --- Stage 3: transcribe ----------------------------------------
+            // Timed inside TranscriptionEngine so the figure covers inference only.
+            var result = await engine.TranscribeAsync(prepared, decoded.DecodedDuration);
+
+            // xRT is measured against the ORIGINAL audio duration, not the
+            // trimmed length. That is the honest number: what matters
+            // operationally is how much radio time the app can keep up with, and
+            // silence removal making the job smaller is part of why it keeps up.
+            var audioSeconds = decoded.DecodedDuration.TotalSeconds;
+            var endToEnd = decodeWatch.Elapsed + prepWatch.Elapsed + result.Elapsed;
+
+            results.Add(new ClipResult(
+                clip.Name,
+                audioSeconds,
+                decodeWatch.Elapsed.TotalMilliseconds,
+                prepWatch.Elapsed.TotalMilliseconds,
+                result.Elapsed.TotalMilliseconds,
+                endToEnd.TotalMilliseconds,
+                result.Rough,
+                result.Text));
+
+            var xrt = result.Elapsed.TotalSeconds > 0 ? audioSeconds / result.Elapsed.TotalSeconds : 0;
+            var roughFlag = result.Rough ? " [ROUGH]" : "";
+
+            // The numbers after the comma in {x,6:F1} are alignment and format:
+            // pad to 6 characters, one decimal place. It keeps columns lined up.
+            Console.WriteLine($"  {audioSeconds,6:F1}s audio -> {result.Elapsed.TotalMilliseconds,7:F0} ms  ({xrt,6:F1}x){roughFlag}  {clip.Name}");
+
+            if (!options.Quiet)
+            {
+                // Speed is only half the go/no-go decision -- the transcripts
+                // have to be usable too, so print them for eyeballing.
+                var text = string.IsNullOrWhiteSpace(result.Text) ? "(no speech detected)" : result.Text;
+                Console.WriteLine($"      \"{text}\"");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  [fail] {clip.Name}: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    overall.Stop();
+
+    if (results.Count == 0)
+    {
+        Console.Error.WriteLine("Every clip failed - nothing to report.");
+        return 1;
+    }
+
+    PrintSummary(modelPath, engine, results, overall.Elapsed);
+
+    if (options.CsvPath is not null)
+    {
+        WriteCsv(options, modelPath, engine, results);
+        Console.WriteLine($"CSV written to {options.CsvPath}");
+    }
 }
 
 return 0;   // Exit code 0 means success, which the benchmark script checks.
@@ -199,7 +281,7 @@ static List<FileInfo> ResolveClips(string input, int count, int minKilobytes)
 /// <summary>
 /// Prints the aggregate results -- the part that answers the go/no-go question.
 /// </summary>
-static void PrintSummary(CliOptions options, TranscriptionEngine engine, List<ClipResult> results, TimeSpan wallClock)
+static void PrintSummary(string modelPath, TranscriptionEngine engine, List<ClipResult> results, TimeSpan wallClock)
 {
     var totalAudio = results.Sum(r => r.AudioSeconds);
     var totalTranscribe = results.Sum(r => r.TranscribeMs) / 1000.0;
@@ -213,7 +295,7 @@ static void PrintSummary(CliOptions options, TranscriptionEngine engine, List<Cl
 
     Console.WriteLine();
     Console.WriteLine("---------------------------------------------------------");
-    Console.WriteLine($" SUMMARY  |  {Path.GetFileName(options.ModelPath)}  |  {engine.LoadedLibrary}");
+    Console.WriteLine($" SUMMARY  |  {Path.GetFileName(modelPath)}  |  {engine.LoadedLibrary}");
     Console.WriteLine("---------------------------------------------------------");
     Console.WriteLine($" Clips transcribed    : {results.Count}");
     Console.WriteLine($" Flagged rough        : {results.Count(r => r.Rough)}");
@@ -258,12 +340,12 @@ static double Median(List<double> sorted) =>
 /// <summary>
 /// Writes per-clip results so runs can be compared in a spreadsheet later.
 /// </summary>
-static void WriteCsv(CliOptions options, TranscriptionEngine engine, List<ClipResult> results)
+static void WriteCsv(CliOptions options, string modelPath, TranscriptionEngine engine, List<ClipResult> results)
 {
     var directory = Path.GetDirectoryName(Path.GetFullPath(options.CsvPath!));
     if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-    var model = Path.GetFileNameWithoutExtension(options.ModelPath);
+    var model = Path.GetFileNameWithoutExtension(modelPath);
     var backend = engine.LoadedLibrary?.ToString() ?? "unknown";
 
     var sb = new StringBuilder();
@@ -324,18 +406,23 @@ internal sealed record ClipResult(
 /// </summary>
 internal sealed class CliOptions
 {
-    // "required" makes the compiler reject any attempt to build a CliOptions
-    // without setting these. "init" means they can be set when the object is
-    // created but never changed afterwards.
-    public required string ModelPath { get; init; }
-    public required string Input { get; init; }
+    /// <summary>A catalog id like "large-v3-turbo", or a path to any .bin file.</summary>
+    public string? ModelReference { get; init; }
+
+    public string? Input { get; init; }
+    public string? ModelFolder { get; init; }
 
     public Backend Backend { get; init; } = Backend.Vulkan;
     public int Count { get; init; } = 10;
     public int Threads { get; init; } = Environment.ProcessorCount;
     public int MinKilobytes { get; init; }
-    public string? CsvPath { get; init; }   // "?" = may legitimately be null
+    public string? CsvPath { get; init; }
     public bool Quiet { get; init; }
+
+    // Model management commands.
+    public bool ListModels { get; init; }
+    public string? DownloadModel { get; init; }
+    public bool AllowDownload { get; init; }
 
     /// <summary>
     /// Parses the command line. Returns null (after printing why) if the
@@ -343,12 +430,14 @@ internal sealed class CliOptions
     /// </summary>
     public static CliOptions? Parse(string[] args)
     {
-        string? model = null, input = null, csv = null;
+        string? model = null, input = null, csv = null, modelFolder = null, download = null;
         var backend = Backend.Vulkan;
         var count = 10;
         var threads = Environment.ProcessorCount;
         var minKb = 0;
         var quiet = false;
+        var listModels = false;
+        var allowDownload = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -357,10 +446,14 @@ internal sealed class CliOptions
                 case "--model": model = Next(args, ref i); break;
                 case "--input": input = Next(args, ref i); break;
                 case "--csv": csv = Next(args, ref i); break;
+                case "--model-folder": modelFolder = Next(args, ref i); break;
+                case "--download": download = Next(args, ref i); break;
                 case "--count": count = int.Parse(Next(args, ref i)!, CultureInfo.InvariantCulture); break;
                 case "--threads": threads = int.Parse(Next(args, ref i)!, CultureInfo.InvariantCulture); break;
                 case "--min-kb": minKb = int.Parse(Next(args, ref i)!, CultureInfo.InvariantCulture); break;
                 case "--quiet": quiet = true; break;
+                case "--list-models": listModels = true; break;
+                case "--download-if-missing": allowDownload = true; break;
 
                 case "--backend":
                     var raw = Next(args, ref i)!;
@@ -382,31 +475,20 @@ internal sealed class CliOptions
             }
         }
 
-        if (model is null || input is null)
-        {
-            Console.Error.WriteLine("--model and --input are both required.");
-            PrintUsage();
-            return null;
-        }
-
-        // Fail here with a clear message rather than deep inside Whisper.net
-        // with a native library error that says nothing useful.
-        if (!File.Exists(model))
-        {
-            Console.Error.WriteLine($"Model file not found: {model}");
-            return null;
-        }
-
         return new CliOptions
         {
-            ModelPath = model,
+            ModelReference = model,
             Input = input,
+            ModelFolder = modelFolder,
             Backend = backend,
             Count = count,
             Threads = threads,
             MinKilobytes = minKb,
             CsvPath = csv,
             Quiet = quiet,
+            ListModels = listModels,
+            DownloadModel = download,
+            AllowDownload = allowDownload,
         };
 
         // "ref int i" passes the loop counter by reference, so advancing it here
@@ -419,21 +501,36 @@ internal sealed class CliOptions
         }
     }
 
-    private static void PrintUsage()
+    public static void PrintUsage()
     {
         // """ ... """ is a raw string literal: everything between the triple
         // quotes is taken literally, and the closing quotes' indentation is
         // stripped from each line. Handy for blocks of text like this.
         Console.Error.WriteLine("""
             Usage:
-              EngineProto --model <ggml-*.bin> --input <file-or-folder> [options]
+              EngineProto --model <id-or-path> --input <file-or-folder> [options]
+              EngineProto --list-models
+              EngineProto --download <model-id>
 
-            Options:
+            Model selection:
+              --model <id|path>      Catalog id (e.g. large-v3-turbo) OR the full
+                                     path to any ggml .bin file. The path form is
+                                     what lets a future model work with no update.
+              --model-folder <dir>   Where models live (default: %LOCALAPPDATA%)
+              --download-if-missing  Download the model if it isn't installed
+
+            Model management:
+              --list-models          Show catalog and installed models
+              --download <id>        Download a model, with progress and
+                                     integrity verification
+
+            Benchmark:
+              --input <path>         Recording, or folder of recordings
               --backend cpu|vulkan   Native backend to force (default: vulkan)
               --count <n>            Number of clips to process (default: 10)
               --threads <n>          CPU threads (default: logical processor count)
               --min-kb <n>           Skip files smaller than this (default: 0)
-              --csv <path>           Append per-clip results to a CSV file
+              --csv <path>           Write per-clip results to a CSV file
               --quiet                Don't print transcript text
             """);
     }

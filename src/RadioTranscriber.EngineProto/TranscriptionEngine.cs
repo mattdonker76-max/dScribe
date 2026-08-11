@@ -95,7 +95,19 @@ public sealed class TranscriptionEngine : IDisposable
         var sw = Stopwatch.StartNew();
 
         // This is the slow step: reads the model file and prepares the backend.
-        _factory = WhisperFactory.FromPath(modelPath);
+        //
+        // A failure here is the one case where this design cannot promise that
+        // any future model will work: a new architecture may need a newer
+        // whisper.cpp than the one bundled in this build. ExplainLoadFailure
+        // turns the native error into something a user can act on.
+        try
+        {
+            _factory = WhisperFactory.FromPath(modelPath);
+        }
+        catch (Exception ex)
+        {
+            throw Models.ModelManager.ExplainLoadFailure(modelPath, ex);
+        }
 
         // The builder pattern: each .With... call configures one setting and
         // returns the builder, so they chain. .Build() produces the finished
