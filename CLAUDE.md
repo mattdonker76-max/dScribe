@@ -22,7 +22,12 @@ Do not modify the Python app. Read it for reference only.
 
 ## Agreed architecture (decided — do not relitigate without asking Matt)
 - **UI:** WinUI 3 (Windows App SDK), **.NET 9** (changed from .NET 8 on 2026-08-11: .NET 8 support ends November 2026 and this is a product being built for sale; .NET 9 is what the installed SDK targets natively and WinUI 3 supports it fully)
-- **Transcription:** Whisper.net (whisper.cpp bindings). GPU via **Vulkan** backend (Intel Arc — no CUDA), CPU fallback. NPU support is intentionally dropped.
+- **Transcription:** Whisper.net (whisper.cpp bindings). GPU via **Vulkan** backend (Intel Arc — no CUDA). NPU support is intentionally dropped.
+- **GPU is REQUIRED — decided 2026-08-11. There is no CPU fallback for shipping.** Benchmarks measured CPU at 0.3–0.4× real time on every model worth shipping, so a CPU-only machine falls permanently further behind the radio and never catches up. `small` would keep up but transcribed "El Paso County" as "Mail Paso County", so trading accuracy for CPU viability is not acceptable either.
+  - The CPU backend still exists behind `--backend cpu`, but **only as a development and benchmarking tool.** It is not a supported way to run the app and must never be offered as a user-facing fallback.
+  - `SystemCapabilities.Check()` gates startup and explains failures in user terms. Run `--check-system` for a diagnostic report.
+  - **Sales-page system requirements (Phase 6) must state a Vulkan-capable GPU.**
+- **Default model: large-v3-turbo.** Matches large-v3 accuracy at ~2× the speed. See `SESSION-NOTES.md` for the evidence and the quantization comparison.
 - **Audio decode:** NAudio (WAV + MP3). This replaces ffmpeg deliberately to avoid GPL licensing issues. **Do not add ffmpeg.**
 - **Storage:** SQLite via Microsoft.Data.Sqlite. Single DB file in app data. Replaces the JSON files of the Python version.
 - **Packaging:** MSIX, code signing via Azure Trusted Signing, auto-update.

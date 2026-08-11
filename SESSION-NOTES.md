@@ -193,15 +193,45 @@ dotnet build RadioTranscriber.sln -c Release
 5. Watchdog is already implemented in `TranscriptionEngine`; needs wiring to the
    "rough transcription" flag in the UI later.
 
+### DECIDED: GPU required, no CPU fallback
+Matt's call, 2026-08-11: **support PCs with GPUs only.** CPU measured 0.3–0.4×
+real time on every shippable model, so a CPU-only machine falls permanently
+behind and never recovers.
+
+Implemented in `SystemCapabilities.cs`:
+- Detects the Vulkan runtime and enumerates display adapters with a registered
+  Vulkan ICD, reporting the GPU name and driver version.
+- Gates startup when `--backend vulkan`, with an explanation in user terms.
+- `--check-system` prints a full diagnostic — the thing to ask a user to paste
+  when they report "it won't start".
+
+Three distinct failure messages, because the fixes differ: no GPU at all
+("requires a GPU"), GPU but no Vulkan runtime ("update your graphics driver"),
+and GPU with no ICD registered ("install the latest driver").
+
+This also fixed a message that was actively wrong. Before the check existed, a
+Vulkan load failure surfaced as *"this model may need a newer engine"* — which
+on a GPU-less machine would send the user chasing an app update that could never
+help. `ModelManager.ExplainLoadFailure` now names both possible causes and
+points at `--check-system`.
+
+`--backend cpu` still works as a development and benchmarking tool and
+deliberately skips the GPU gate. It must never become a user-facing fallback.
+
+**Not yet verified:** the negative path (no GPU / no Vulkan) has not been
+exercised on real hardware, since this machine has a working Arc GPU and I would
+not alter the registry to fake it. The logic is straightforward but untested —
+worth checking on a GPU-less VM before release.
+
+**Phase 6:** sales-page system requirements must state a Vulkan-capable GPU.
+
 ### Open questions for Matt
-- **Is a machine without a usable GPU supported at all?** CPU runs at 0.3–0.4×
-  on any Turbo variant — it would fall permanently behind. `small` would keep up
-  but gets county and street names wrong. So "no GPU" may simply be unsupported,
-  which is a positioning decision rather than a technical one. Needs answering
-  before Phase 4 (what the Settings page offers) and Phase 6 (system requirements
-  on the sales page).
 - Should the catalog-refresh URL point somewhere real? The code supports it and
   it is wired to be explicit/user-triggered only, but no URL is configured yet.
   Not needed until there is a model worth adding mid-release.
+- Minimum VRAM is unknown. Turbo is 1.5 GB of weights and the Arc 140V has 16 GB
+  shared, so it is untested at the low end. If a 4 GB GPU is a target, q8 (834 MB)
+  or q5 (547 MB) may be the real minimum-spec answer — worth testing before
+  publishing requirements.
 - Do you want to switch SDRTrunk back to CBR now that VBR is proven to work, or
   leave it? No longer a correctness issue either way.

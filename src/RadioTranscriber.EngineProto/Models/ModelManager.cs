@@ -223,10 +223,16 @@ public sealed class ModelManager(ModelCatalog catalog, ModelDownloader downloade
     {
         var info = Inspect(modelPath);
 
+        // Careful with the wording here. A load failure has two plausible
+        // causes and blaming the wrong one sends the user chasing a fix that
+        // cannot work. The GPU case is normally caught earlier by
+        // SystemCapabilities.Check(), but it is still named here so this
+        // message is never actively misleading on its own.
         var message = info.IsValid
-            ? $"'{Path.GetFileName(modelPath)}' is a valid Whisper model file, but this version of " +
-              "the app could not load it. It most likely needs a newer transcription engine than " +
-              "the one built into this release. Please check for an app update."
+            ? $"'{Path.GetFileName(modelPath)}' is a valid Whisper model file, but it could not be " +
+              "loaded. Either it needs a newer transcription engine than this release contains " +
+              "(check for an app update), or there is a problem with the graphics driver. " +
+              "Run with --check-system to tell which."
             : $"'{Path.GetFileName(modelPath)}' could not be loaded: {info.Description}";
 
         return new ModelNotAvailableException(message + $" (Details: {inner.Message})");

@@ -59,6 +59,14 @@ Console.CancelKeyPress += (_, e) =>
 
 // --- Commands that don't run the benchmark ---------------------------------
 
+if (options.CheckSystem)
+{
+    var report = SystemCapabilities.Check();
+    SystemCapabilities.PrintReport(report, modelFolder);
+    ModelCommands.List(modelManager);
+    return report.MeetsRequirements ? 0 : 1;
+}
+
 if (options.ListModels)
 {
     ModelCommands.List(modelManager);
@@ -101,6 +109,25 @@ if (clips.Count == 0)
 {
     Console.Error.WriteLine($"No .wav or .mp3 files matched under: {options.Input}");
     return 1;
+}
+
+// This app is GPU-only. Check before loading a model, so a machine without a
+// usable GPU gets an accurate explanation rather than a native failure that we
+// would otherwise misattribute to the model file.
+//
+// The CPU backend is still reachable with --backend cpu, but purely as a
+// development and benchmarking tool. It is not a supported way to run the app.
+if (options.Backend == Backend.Vulkan)
+{
+    var systemCheck = SystemCapabilities.Check();
+    if (!systemCheck.MeetsRequirements)
+    {
+        Console.Error.WriteLine();
+        Console.Error.WriteLine($"Cannot start: {systemCheck.Explanation}");
+        Console.Error.WriteLine();
+        Console.Error.WriteLine("Run with --check-system for a full diagnostic report.");
+        return 1;
+    }
 }
 
 // Must happen before the engine is constructed -- see SelectBackend's comments.
@@ -419,10 +446,11 @@ internal sealed class CliOptions
     public string? CsvPath { get; init; }
     public bool Quiet { get; init; }
 
-    // Model management commands.
+    // Model management and diagnostic commands.
     public bool ListModels { get; init; }
     public string? DownloadModel { get; init; }
     public bool AllowDownload { get; init; }
+    public bool CheckSystem { get; init; }
 
     /// <summary>
     /// Parses the command line. Returns null (after printing why) if the
@@ -438,6 +466,7 @@ internal sealed class CliOptions
         var quiet = false;
         var listModels = false;
         var allowDownload = false;
+        var checkSystem = false;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -454,6 +483,7 @@ internal sealed class CliOptions
                 case "--quiet": quiet = true; break;
                 case "--list-models": listModels = true; break;
                 case "--download-if-missing": allowDownload = true; break;
+                case "--check-system": checkSystem = true; break;
 
                 case "--backend":
                     var raw = Next(args, ref i)!;
@@ -489,6 +519,7 @@ internal sealed class CliOptions
             ListModels = listModels,
             DownloadModel = download,
             AllowDownload = allowDownload,
+            CheckSystem = checkSystem,
         };
 
         // "ref int i" passes the loop counter by reference, so advancing it here
@@ -509,8 +540,14 @@ internal sealed class CliOptions
         Console.Error.WriteLine("""
             Usage:
               EngineProto --model <id-or-path> --input <file-or-folder> [options]
+              EngineProto --check-system
               EngineProto --list-models
               EngineProto --download <model-id>
+
+            Diagnostics:
+              --check-system         Report GPU, Vulkan status and installed
+                                     models. This app requires a GPU; CPU-only
+                                     machines are not supported.
 
             Model selection:
               --model <id|path>      Catalog id (e.g. large-v3-turbo) OR the full
