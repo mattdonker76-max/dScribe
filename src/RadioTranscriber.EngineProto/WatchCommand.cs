@@ -9,6 +9,7 @@
 // ---------------------------------------------------------------------------
 
 using RadioTranscriber.EngineProto.Alerts;
+using RadioTranscriber.EngineProto.Data;
 using RadioTranscriber.EngineProto.Recordings;
 
 namespace RadioTranscriber.EngineProto;
@@ -20,6 +21,7 @@ public static class WatchCommand
         TranscriptionEngine engine,
         AlertRules alertRules,
         bool processExisting,
+        TranscriptionRepository? repository,
         CancellationToken ct)
     {
         if (!Directory.Exists(folder))
@@ -37,6 +39,7 @@ public static class WatchCommand
         // with the radio rather than quietly falling behind.
         var processed = 0;
         var alerted = 0;
+        var saved = 0;
         var totalAudio = TimeSpan.Zero;
         var totalProcessing = TimeSpan.Zero;
 
@@ -48,6 +51,21 @@ public static class WatchCommand
             if (result.Alerts.Count > 0) alerted++;
 
             PrintResult(result);
+
+            if (repository is null) return;
+
+            try
+            {
+                repository.Save(result);
+                saved++;
+            }
+            catch (Exception ex)
+            {
+                // A database problem must not stop live monitoring. The
+                // transcript has already been printed, so the operator still
+                // sees the traffic even if we cannot store it.
+                Console.WriteLine($"    [db] could not save: {ex.Message}");
+            }
         };
 
         pipeline.Failed += (recording, ex) =>
@@ -62,6 +80,7 @@ public static class WatchCommand
         Console.WriteLine($" Folder   : {folder}");
         Console.WriteLine($" Existing : {(processExisting ? "will be processed" : "skipped")}");
         Console.WriteLine($" Keywords : {alertRules.Keywords.Count}");
+        Console.WriteLine($" Database : {(repository is null ? "not saving (--no-save)" : "saving")}");
         Console.WriteLine();
         Console.WriteLine(" Press Ctrl+C to stop.");
         Console.WriteLine();
@@ -81,6 +100,7 @@ public static class WatchCommand
         Console.WriteLine("---------------------------------------------------------");
         Console.WriteLine($" Recordings processed : {processed}");
         Console.WriteLine($" With alerts          : {alerted}");
+        if (repository is not null) Console.WriteLine($" Saved to database    : {saved}");
         Console.WriteLine($" Audio                : {totalAudio.TotalSeconds:F1} s");
         Console.WriteLine($" Processing           : {totalProcessing.TotalSeconds:F1} s");
 

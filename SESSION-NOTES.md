@@ -1,5 +1,78 @@
 # Session Notes
 
+## 2026-08-11 — Phase 3: SQLite data layer
+
+Transcriptions now persist, with talkgroup names, radio IDs, alerts and
+full-text search. Verified against Matt's real data.
+
+```
+EngineProto --import --talkgroups <xlsx> --radios <xlsx> --import-history <json>
+EngineProto --stats
+EngineProto --search "structure fire"
+```
+
+### Verified import of the real Python data
+| Source | Result |
+|---|---|
+| `trs_tg_329.xlsx` | **2,988 talkgroups** |
+| `radio_ids.xlsx` | 156 radios (only 1 has a name — that file is nearly empty) |
+| `transcriptions_data.json` | **1,000 transcriptions, 19 alerts** |
+
+Names resolve correctly end to end — the busiest talkgroups report reads
+"CSP Troop 2BE", "EPSO 3 S Disp", "Stratmoor Hil FD" rather than bare numbers.
+Full-text search for *"structure fire"* returned the right call with its Medium
+alert and source radio.
+
+Live persistence verified separately: four recordings dated 08-09 (outside the
+imported 08-10 history) were transcribed live and appeared in the database,
+taking it from 1,000 to 1,004 rows. The watcher process was then **killed
+abruptly and no data was lost**, which is the WAL journal doing its job.
+
+### The talkgroup spreadsheet is not the format CLAUDE.md describes
+CLAUDE.md says columns "Talk Group" and "Description". The real file is a
+**RadioReference export**: `Decimal | Hex | Alpha Tag | Mode | Description |
+Tag | Category`. Columns are therefore located by normalised name with
+fallbacks, not by position.
+
+One trap preserved from the Python version's comments: the fallback must
+**exclude the Hex and Mode columns**. An earlier Python version grabbed the
+first two columns, got Decimal + Hex, and displayed every talkgroup's name as
+its hex code.
+
+Categories come from the `Tag` column first (most reliable), then keyword
+guessing. Sheriff and Police both tag as "Law Dispatch", so sheriff-specific
+words are checked before defaulting to Police. The resulting spread —
+820 Public Works, 557 Fire, 515 Government, 484 Police, 244 EMS, 228 Sheriff —
+looked wrong at first but matches the source: "Public Works" is genuinely the
+largest tag in the export (624, plus Transportation 108 and Utilities 85).
+
+### Schema notes
+- **FTS5 external-content table** for transcript search: the index stores no
+  copy of the text, reading it from `transcriptions` instead. Three triggers
+  keep it in step — without them the index silently goes stale, which is the
+  classic FTS5 mistake.
+- Search terms are wrapped in quotes before hitting FTS5, because its query
+  syntax treats `"` and `*` as operators; a user typing an apostrophe would
+  otherwise get a syntax error rather than results.
+- **No stats tables.** The Python version kept `weekly_stats.json` and
+  `stats_archive.json` because recomputing meant re-reading every record. In
+  SQL these are indexed aggregates over one table, so there is nothing to drift
+  out of sync.
+- `journal_mode = WAL` so the UI can read while the pipeline writes.
+- Unique `filename` with `ON CONFLICT` — the watcher legitimately sees the same
+  file twice after a restart, and that must update rather than duplicate.
+- Import uses `ON CONFLICT DO NOTHING`, so re-running it is safe and never
+  overwrites a better C#-produced record with a legacy one.
+
+### Dependency licence check (per the no-GPL rule)
+- `Microsoft.Data.Sqlite` — MIT
+- `ExcelDataReader` + `ExcelDataReader.DataSet` — MIT
+- **`ClosedXML` was rejected.** It is MIT itself but depends on
+  **SixLabors.Fonts**, which carries a revenue-based split licence rather than a
+  plain permissive one — not something to build a product for sale on.
+  ExcelDataReader is read-only, which is all we need.
+
+
 ## 2026-08-11 — Phase 2: engine complete
 
 Watch a folder, transcribe what appears, raise keyword alerts. Verified live:

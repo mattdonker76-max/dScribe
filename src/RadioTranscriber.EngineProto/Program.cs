@@ -23,6 +23,7 @@ using System.Globalization;
 using System.Text;
 using RadioTranscriber.EngineProto;
 using RadioTranscriber.EngineProto.Alerts;
+using RadioTranscriber.EngineProto.Data;
 using RadioTranscriber.EngineProto.Models;
 
 // "args" is provided automatically by top-level statements: the command line
@@ -71,6 +72,24 @@ if (options.CheckSystem)
 if (options.ParseCheck is not null)
 {
     return RecordingCommands.ParseCheck(options.ParseCheck);
+}
+
+// --- Database commands ------------------------------------------------------
+// These need no model and no GPU, so they run before either is touched.
+
+if (options.Import)
+{
+    return DataCommands.Import(options.DbPath, options.TalkgroupsFile, options.RadiosFile, options.ImportHistory);
+}
+
+if (options.Stats)
+{
+    return DataCommands.Stats(options.DbPath, options.Count);
+}
+
+if (options.SearchQuery is not null)
+{
+    return DataCommands.Search(options.DbPath, options.SearchQuery, options.Count);
 }
 
 if (options.ListModels)
@@ -180,11 +199,17 @@ using (engine)
         Console.WriteLine($" Loaded    : {engine.LoadedLibrary?.ToString() ?? "unknown"}");
         Console.WriteLine($" Model load: {engine.ModelLoadTime.TotalSeconds:F2} s");
 
+        // The database is opened here and disposed when watching ends, so the
+        // write-ahead log is checkpointed into the main file on a clean exit.
+        using var database = options.NoSave ? null : Database.Open(options.DbPath);
+        var repository = database is null ? null : new TranscriptionRepository(database);
+
         return await WatchCommand.RunAsync(
             options.Input,
             engine,
             alertRules,
             options.ProcessExisting,
+            repository,
             cancellation.Token);
     }
 
@@ -489,6 +514,18 @@ internal sealed class CliOptions
     public bool ProcessExisting { get; init; }
     public string? AlertsConfig { get; init; }
 
+    // Database.
+    public string DbPath { get; init; } = Database.DefaultPath;
+    public bool Import { get; init; }
+    public bool Stats { get; init; }
+    public string? SearchQuery { get; init; }
+    public string? TalkgroupsFile { get; init; }
+    public string? RadiosFile { get; init; }
+    public string? ImportHistory { get; init; }
+
+    /// <summary>Don't write results to the database (benchmark runs).</summary>
+    public bool NoSave { get; init; }
+
     /// <summary>
     /// Parses the command line. Returns null (after printing why) if the
     /// arguments are unusable, which the caller turns into a non-zero exit.
@@ -507,6 +544,12 @@ internal sealed class CliOptions
         var watch = false;
         var processExisting = false;
         string? alertsConfig = null;
+
+        var dbPath = Database.DefaultPath;
+        var import = false;
+        var stats = false;
+        var noSave = false;
+        string? searchQuery = null, talkgroupsFile = null, radiosFile = null, importHistory = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -528,6 +571,15 @@ internal sealed class CliOptions
                 case "--watch": watch = true; break;
                 case "--process-existing": processExisting = true; break;
                 case "--alerts": alertsConfig = Next(args, ref i); break;
+
+                case "--db": dbPath = Next(args, ref i)!; break;
+                case "--import": import = true; break;
+                case "--stats": stats = true; break;
+                case "--search": searchQuery = Next(args, ref i); break;
+                case "--talkgroups": talkgroupsFile = Next(args, ref i); break;
+                case "--radios": radiosFile = Next(args, ref i); break;
+                case "--import-history": importHistory = Next(args, ref i); break;
+                case "--no-save": noSave = true; break;
 
                 case "--backend":
                     var raw = Next(args, ref i)!;
@@ -568,6 +620,14 @@ internal sealed class CliOptions
             Watch = watch,
             ProcessExisting = processExisting,
             AlertsConfig = alertsConfig,
+            DbPath = dbPath,
+            Import = import,
+            Stats = stats,
+            SearchQuery = searchQuery,
+            TalkgroupsFile = talkgroupsFile,
+            RadiosFile = radiosFile,
+            ImportHistory = importHistory,
+            NoSave = noSave,
         };
 
         // "ref int i" passes the loop counter by reference, so advancing it here
@@ -592,6 +652,17 @@ internal sealed class CliOptions
               EngineProto --check-system
               EngineProto --list-models
               EngineProto --download <model-id>
+
+            Database:
+              --db <path>            Database file (default: %LOCALAPPDATA%)
+              --import               Import data. Combine with:
+                  --talkgroups <xlsx>      talkgroup spreadsheet
+                  --radios <xlsx>          radio ID spreadsheet
+                  --import-history <json>  transcriptions_data.json from the
+                                           Python app
+              --stats                Show totals, busiest talkgroups, recent calls
+              --search <text>        Full-text search over stored transcripts
+              --no-save              Don't write to the database
 
             Diagnostics:
               --check-system         Report GPU, Vulkan status and installed
