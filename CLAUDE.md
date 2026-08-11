@@ -21,7 +21,7 @@ The working Python app lives at `C:\_RadiotoWeb\sdr_transcriber 2`. It is the so
 Do not modify the Python app. Read it for reference only.
 
 ## Agreed architecture (decided — do not relitigate without asking Matt)
-- **UI:** WinUI 3 (Windows App SDK), .NET 8
+- **UI:** WinUI 3 (Windows App SDK), **.NET 9** (changed from .NET 8 on 2026-08-11: .NET 8 support ends November 2026 and this is a product being built for sale; .NET 9 is what the installed SDK targets natively and WinUI 3 supports it fully)
 - **Transcription:** Whisper.net (whisper.cpp bindings). GPU via **Vulkan** backend (Intel Arc — no CUDA), CPU fallback. NPU support is intentionally dropped.
 - **Audio decode:** NAudio (WAV + MP3). This replaces ffmpeg deliberately to avoid GPL licensing issues. **Do not add ffmpeg.**
 - **Storage:** SQLite via Microsoft.Data.Sqlite. Single DB file in app data. Replaces the JSON files of the Python version.
@@ -40,7 +40,9 @@ Optional later: RadioReference SOAP API integration (users supply their own prem
 
 ## Domain knowledge / hard-won lessons from the Python version
 - **SDRTrunk filename format:** `YYYYMMDD_HHMMSS<SystemName>__TO_<talkgroupID>_FROM_<radioID>.wav|mp3`. Conventional/analog recordings lack TO_/FROM_ and are identified by channel name instead.
-- **Audio input:** SDRTrunk should record CBR 32 kbps MP3 (VBR caused silent decode truncation in the Python app — the single worst bug). Handle both WAV and MP3.
+- **Audio input:** Handle both WAV and MP3. In the Python app, VBR MP3 caused silent decode truncation — the single worst bug — because libsndfile estimated length from the first frame's bitrate; the workaround was CBR 32 kbps plus an ffmpeg decode path.
+  - **Verified 2026-08-11 (C# rewrite):** this does *not* reproduce with NAudio. Matt's actual recordings are VBR (8–128 kbps within a single file, 16 kHz mono) and NAudio decodes them completely. Confirmed against MP3 frame counts, which are exact ground truth. The C# pipeline reads to end-of-stream and never trusts a reported length, and verifies every decode against a frame count so a truncation can't pass silently again.
+  - **Do not trust NAudio's `TotalTime` on MP3** — it is derived from an average bitrate and overestimates badly on VBR (observed: claimed 23.8 s for a file holding 15.4 s). Use `AudioPipeline.ExpectedDurationOf`, which counts frames.
 - **Pipeline order that works:** decode → trim leading/trailing silence → normalize → transcribe.
 - **Watchdog:** transcriptions occasionally hang or produce garbage on noisy clips; a per-file timeout with cancel, plus flagging "rough" transcriptions, is required behavior.
 - **Conversation threading:** group transcriptions into threads by talkgroup/channel with a 2-minute gap rule.
@@ -56,7 +58,9 @@ Optional later: RadioReference SOAP API integration (users supply their own prem
 
 ## Development environment
 - Dell laptop: Intel Core Ultra 9 288V (Lunar Lake), Intel Arc 140V GPU (16GB), 32GB RAM, Windows 11 Home.
-- Check for .NET 8 SDK and Visual Studio 2022 with the Windows App SDK / WinUI workload; help Matt install anything missing before starting Phase 1.
+- **Verified installed (2026-08-11):** .NET SDK 9.0.302, git 2.52.0, Vulkan loader 1.4.313 with the Intel Arc ICD registered (via the display-class registry key `VulkanDriverName`, not the legacy `HKLM\SOFTWARE\Khronos\Vulkan\Drivers` key, which is empty on this machine and is *not* a sign of a problem).
+- **Not installed:** Visual Studio 2022. Not needed until Phase 4 (WinUI/XAML) — Phases 1–3 build fine with the `dotnet` CLI.
+- Whisper models are not in git. Run `tools\get-models.ps1` on a fresh clone (~4.9 GB).
 
 ## Working style
 - Small, verifiable steps. Build and run frequently.

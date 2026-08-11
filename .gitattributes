@@ -1,0 +1,19 @@
+# Normalize line endings so the repo stays consistent regardless of what
+# editor or platform a file was written on. Git stores LF internally and
+# checks out CRLF on Windows.
+* text=auto
+
+# Explicit rules for the file types in this project.
+*.cs      text diff=csharp
+*.csproj  text
+*.sln     text eol=crlf
+*.md      text
+*.json    text
+*.ps1     text eol=crlf
+
+# Binary files git must never try to convert.
+*.bin     binary
+*.wav     binary
+*.mp3     binary
+*.xlsx    binary
+*.png     binary
