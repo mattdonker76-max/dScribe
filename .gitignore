@@ -1,0 +1,28 @@
+# Build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.user
+*.suo
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+
+# Per-machine Claude Code settings
+.claude/settings.local.json
+
+# Whisper model files - multi-GB binaries, downloaded via tools/get-models.ps1
+models/
+*.bin
+
+# Benchmark output
+benchmark-results/
+*.csv
+
+# Local sample audio copied in for testing
+samples/
