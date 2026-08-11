@@ -1,5 +1,79 @@
 # Session Notes
 
+## 2026-08-11 — Phase 2: engine complete
+
+Watch a folder, transcribe what appears, raise keyword alerts. Verified live:
+recordings copied into a watched folder were detected, parsed, transcribed at
+10–15× and alerted on, with no manual step.
+
+```
+EngineProto --model large-v3-turbo --input <folder> --watch
+EngineProto --parse-check <folder>
+```
+
+### Filename parsing — three variants the Python version gets wrong
+Checked against all **5,860 real recordings: 100% parsed, zero unparsed, zero
+missing timestamps.** That coverage turned up cases the documented format omits:
+
+| Variant | Count | Python behaviour |
+|---|---|---|
+| `TO_P2522` — **patch** talkgroup | 125 | Regex needs digits after `TO_`, so these fall through to its conventional branch and are **misfiled as analog channels** |
+| `TO_P4711_[4710__4712]` — patch with member list | 3 | Same |
+| `FROM_16777215` | 1 | Recorded as a real radio ID |
+| No `_FROM_` at all | 516 | Handled |
+| `_V2` same-second collision | 29 | Handled |
+
+`P` means a **patch** — several talkgroups temporarily combined — and the
+bracketed list names the members. `16777215` is `0xFFFFFF`, the P25 all-ones
+value meaning *source not reported*; it is mapped to null so it never appears in
+the unit logbook as a radio that transmitted.
+
+This dataset contains **no** conventional recordings (all 5,860 are trunked), so
+the conventional path is implemented per the documented format but is untested
+against real data.
+
+### Folder watching
+`FileSystemWatcher` alone is not enough, and the reasons are worth keeping:
+- It fires on file **creation**, before the recorder has finished writing. We
+  wait for the size to stop changing **and** for an exclusive open to succeed.
+  Size alone is insufficient — a recorder can pause between writes.
+- Its event buffer silently overflows during bursts, and it reports nothing for
+  files that arrived while the app was closed. A periodic folder sweep (15 s)
+  backstops both.
+- Results flow through a `Channel`, so a burst of traffic queues instead of
+  spawning unbounded concurrent work.
+
+Transcription is deliberately **single-threaded**: the GPU is one resource and
+parallel Whisper sessions make everything slower.
+
+### Alerts
+Ported from `alert_manager.py`, reading the same `alerts_config.json` shape so an
+existing user's config imports unchanged.
+
+One deliberate improvement: the Python alert matcher builds `\b + keyword + \b`,
+which requires exact separators — `"code 3"` misses `"code-3"`, `"10-33"` misses
+`"10 33"`. The *same Python codebase* already solves this in its radio-codes
+matcher by joining tokens with `[\s\-]+`. Alerts now use that better approach.
+
+**The default keyword list needs tuning.** Verified on real traffic: `"fire"`
+(medium) fires on *"responding with Ellicott fire"* — a fire department's name,
+not an incident. Worth revisiting once real alert volume is visible in the UI.
+
+### Whisper hallucinates on short clips — and the obvious fix does not work
+Real output from clips under ~1 second: `"you"` (0.3 s), `"Happiness."` (0.8 s),
+`"Thank you."` (1.0 s). These are classic Whisper artifacts on near-silence.
+
+`SegmentData.NoSpeechProbability` looks like the answer. **It is not usable.**
+Measured across 30 real recordings it returns **0.00 for every segment**,
+including every obvious hallucination, both with and without
+`.WithProbabilities()`. A threshold on it would be a silent no-op. Recorded in
+`TranscriptionEngine` as a comment so nobody builds on it without re-measuring.
+
+This is hard because **legitimate short transmissions look identical**: `"Copy."`
+(0.6 s) and `"54, go ahead."` (1.7 s) are real and worth keeping. Length alone
+cannot separate them. Left as-is pending Matt's decision — see open questions.
+
+
 ## 2026-08-11 — Phase 1 engine prototype: **GO**
 
 ### Outcome

@@ -124,6 +124,13 @@ public sealed class TranscriptionEngine : IDisposable
             .WithThreads(threads)
             .Build();
 
+        // Note for future work: SegmentData exposes a NoSpeechProbability that
+        // looks like the obvious way to detect Whisper hallucinating text over
+        // silence. It is NOT usable here -- measured across 30 real recordings
+        // it returns 0.00 for every segment, including obvious hallucinations,
+        // both with and without .WithProbabilities(). Do not build a threshold
+        // on it without re-measuring first. See SESSION-NOTES.md.
+
         sw.Stop();
         ModelLoadTime = sw.Elapsed;
     }

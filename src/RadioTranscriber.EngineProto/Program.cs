@@ -22,6 +22,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using RadioTranscriber.EngineProto;
+using RadioTranscriber.EngineProto.Alerts;
 using RadioTranscriber.EngineProto.Models;
 
 // "args" is provided automatically by top-level statements: the command line
@@ -67,6 +68,11 @@ if (options.CheckSystem)
     return report.MeetsRequirements ? 0 : 1;
 }
 
+if (options.ParseCheck is not null)
+{
+    return RecordingCommands.ParseCheck(options.ParseCheck);
+}
+
 if (options.ListModels)
 {
     ModelCommands.List(modelManager);
@@ -104,11 +110,18 @@ catch (ModelNotAvailableException ex)
     return 1;
 }
 
-var clips = ResolveClips(options.Input, options.Count, options.MinKilobytes);
-if (clips.Count == 0)
+// Only the benchmark needs a list of clips up front. Watch mode starts on an
+// empty folder by design -- that is the normal case, since it is waiting for
+// recordings that have not happened yet.
+var clips = new List<FileInfo>();
+if (!options.Watch)
 {
-    Console.Error.WriteLine($"No .wav or .mp3 files matched under: {options.Input}");
-    return 1;
+    clips = ResolveClips(options.Input, options.Count, options.MinKilobytes);
+    if (clips.Count == 0)
+    {
+        Console.Error.WriteLine($"No .wav or .mp3 files matched under: {options.Input}");
+        return 1;
+    }
 }
 
 // This app is GPU-only. Check before loading a model, so a machine without a
@@ -157,6 +170,24 @@ catch (ModelNotAvailableException ex)
 
 using (engine)
 {
+    // --- Live monitoring mode -----------------------------------------------
+    if (options.Watch)
+    {
+        var alertRules = await AlertRules.LoadAsync(
+            options.AlertsConfig ?? Path.Combine(modelFolder, "alerts_config.json"),
+            cancellation.Token);
+
+        Console.WriteLine($" Loaded    : {engine.LoadedLibrary?.ToString() ?? "unknown"}");
+        Console.WriteLine($" Model load: {engine.ModelLoadTime.TotalSeconds:F2} s");
+
+        return await WatchCommand.RunAsync(
+            options.Input,
+            engine,
+            alertRules,
+            options.ProcessExisting,
+            cancellation.Token);
+    }
+
     // Report what actually loaded, not what we asked for. If a GPU run does not
     // print "Vulkan" here, every number below it is a CPU number and the whole
     // comparison is worthless.
@@ -451,6 +482,12 @@ internal sealed class CliOptions
     public string? DownloadModel { get; init; }
     public bool AllowDownload { get; init; }
     public bool CheckSystem { get; init; }
+    public string? ParseCheck { get; init; }
+
+    // Live monitoring.
+    public bool Watch { get; init; }
+    public bool ProcessExisting { get; init; }
+    public string? AlertsConfig { get; init; }
 
     /// <summary>
     /// Parses the command line. Returns null (after printing why) if the
@@ -458,7 +495,7 @@ internal sealed class CliOptions
     /// </summary>
     public static CliOptions? Parse(string[] args)
     {
-        string? model = null, input = null, csv = null, modelFolder = null, download = null;
+        string? model = null, input = null, csv = null, modelFolder = null, download = null, parseCheck = null;
         var backend = Backend.Vulkan;
         var count = 10;
         var threads = Environment.ProcessorCount;
@@ -467,6 +504,9 @@ internal sealed class CliOptions
         var listModels = false;
         var allowDownload = false;
         var checkSystem = false;
+        var watch = false;
+        var processExisting = false;
+        string? alertsConfig = null;
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -484,6 +524,10 @@ internal sealed class CliOptions
                 case "--list-models": listModels = true; break;
                 case "--download-if-missing": allowDownload = true; break;
                 case "--check-system": checkSystem = true; break;
+                case "--parse-check": parseCheck = Next(args, ref i); break;
+                case "--watch": watch = true; break;
+                case "--process-existing": processExisting = true; break;
+                case "--alerts": alertsConfig = Next(args, ref i); break;
 
                 case "--backend":
                     var raw = Next(args, ref i)!;
@@ -520,6 +564,10 @@ internal sealed class CliOptions
             DownloadModel = download,
             AllowDownload = allowDownload,
             CheckSystem = checkSystem,
+            ParseCheck = parseCheck,
+            Watch = watch,
+            ProcessExisting = processExisting,
+            AlertsConfig = alertsConfig,
         };
 
         // "ref int i" passes the loop counter by reference, so advancing it here
@@ -539,6 +587,7 @@ internal sealed class CliOptions
         // stripped from each line. Handy for blocks of text like this.
         Console.Error.WriteLine("""
             Usage:
+              EngineProto --model <id> --input <folder> --watch
               EngineProto --model <id-or-path> --input <file-or-folder> [options]
               EngineProto --check-system
               EngineProto --list-models
@@ -548,6 +597,9 @@ internal sealed class CliOptions
               --check-system         Report GPU, Vulkan status and installed
                                      models. This app requires a GPU; CPU-only
                                      machines are not supported.
+              --parse-check <dir>    Parse every recording filename under <dir>
+                                     and report what was extracted. Exits
+                                     non-zero if any file fails to parse.
 
             Model selection:
               --model <id|path>      Catalog id (e.g. large-v3-turbo) OR the full
@@ -560,6 +612,14 @@ internal sealed class CliOptions
               --list-models          Show catalog and installed models
               --download <id>        Download a model, with progress and
                                      integrity verification
+
+            Live monitoring:
+              --watch                Watch --input for new recordings and
+                                     transcribe them as they arrive
+              --process-existing     Also process files already in the folder
+                                     (default: only new ones)
+              --alerts <path>        Keyword config (alerts_config.json format,
+                                     compatible with the Python version's file)
 
             Benchmark:
               --input <path>         Recording, or folder of recordings
