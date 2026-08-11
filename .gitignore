@@ -17,7 +17,10 @@ x86/
 .claude/settings.local.json
 
 # Whisper model files - multi-GB binaries, downloaded via tools/get-models.ps1
-models/
+# The leading slash matters: it anchors this to the repo root. Without it the
+# pattern also matched src/RadioTranscriber.EngineProto/Models/ and silently
+# excluded the model-management source files from the repo.
+/models/
 *.bin
 
 # Benchmark output
