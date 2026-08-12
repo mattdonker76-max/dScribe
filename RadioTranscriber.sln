@@ -7,6 +7,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadioTranscriber.EngineProto", "src\RadioTranscriber.EngineProto\RadioTranscriber.EngineProto.csproj", "{6EF3A532-F510-46F3-B8B3-1BF633C2D57E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadioTranscriber.Core", "src\RadioTranscriber.Core\RadioTranscriber.Core.csproj", "{65108C7D-A27C-4B36-9E66-92DE38FD3827}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RadioTranscriber.App", "src\RadioTranscriber.App\RadioTranscriber.App.csproj", "{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -29,11 +33,37 @@ Global
 		{6EF3A532-F510-46F3-B8B3-1BF633C2D57E}.Release|x64.Build.0 = Release|Any CPU
 		{6EF3A532-F510-46F3-B8B3-1BF633C2D57E}.Release|x86.ActiveCfg = Release|Any CPU
 		{6EF3A532-F510-46F3-B8B3-1BF633C2D57E}.Release|x86.Build.0 = Release|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Debug|x64.Build.0 = Debug|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Debug|x86.Build.0 = Debug|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Release|Any CPU.Build.0 = Release|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Release|x64.ActiveCfg = Release|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Release|x64.Build.0 = Release|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Release|x86.ActiveCfg = Release|Any CPU
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827}.Release|x86.Build.0 = Release|Any CPU
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Debug|Any CPU.ActiveCfg = Debug|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Debug|Any CPU.Build.0 = Debug|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Debug|x64.ActiveCfg = Debug|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Debug|x64.Build.0 = Debug|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Debug|x86.ActiveCfg = Debug|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Debug|x86.Build.0 = Debug|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Release|Any CPU.ActiveCfg = Release|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Release|Any CPU.Build.0 = Release|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Release|x64.ActiveCfg = Release|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Release|x64.Build.0 = Release|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Release|x86.ActiveCfg = Release|x64
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63}.Release|x86.Build.0 = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{6EF3A532-F510-46F3-B8B3-1BF633C2D57E} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{65108C7D-A27C-4B36-9E66-92DE38FD3827} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{3471746F-09E3-4C1E-B9A2-0A0C4BD49F63} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

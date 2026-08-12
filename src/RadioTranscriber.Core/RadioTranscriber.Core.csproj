@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The engine: audio decoding, transcription, folder watching, alerts and
+    storage. Everything the app does that is not user interface.
+
+    Split out of the console prototype so the WinUI app and the command-line
+    tool run exactly the same code. Without this the two would drift, and the
+    thing users actually run would be the one that got less testing.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <!-- Treat warnings seriously here: this is the code the product depends on. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Transcription. The Vulkan runtime carries the GPU backend; the plain
+         runtime carries the CPU one, kept for benchmarking only. -->
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
+
+    <!-- Audio decoding. Deliberately not ffmpeg, to avoid GPL licensing. -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
+
+    <!-- Storage. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.0" />
+
+    <!-- Talkgroup and radio spreadsheets. ExcelDataReader rather than
+         ClosedXML: the latter depends on SixLabors.Fonts, whose split licence
+         is a poor fit for a product being sold. -->
+    <PackageReference Include="ExcelDataReader" Version="3.9.0" />
+    <PackageReference Include="ExcelDataReader.DataSet" Version="3.9.0" />
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="9.0.0" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,43 @@
+<Page
+    x:Class="RadioTranscriber.App.Pages.AlertsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WindowBackgroundBrush}">
+
+    <Grid Padding="28,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="Alerts" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}" Margin="0,0,0,16">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <ToggleSwitch x:Name="UnreadOnlyToggle"
+                              Header="Unacknowledged only"
+                              OnContent="Yes" OffContent="No"
+                              Toggled="OnFilterToggled" />
+                <Button Content="Acknowledge all"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Click="OnAcknowledgeAllClick" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel>
+                <TextBlock x:Name="EmptyText"
+                           Text="No alerts. Keywords are configured on the Settings page."
+                           Style="{StaticResource MetaTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+                <ItemsControl x:Name="AlertItems" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

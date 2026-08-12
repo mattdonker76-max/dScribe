@@ -1,0 +1,121 @@
+<Window
+    x:Class="RadioTranscriber.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
+
+    <Grid Background="{StaticResource WindowBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <!-- Status bar, always visible: monitoring state matters even when
+                 the user is on another page. -->
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--
+            NavigationView gives us the sidebar, keyboard navigation and
+            accessibility for free. PaneDisplayMode="Left" keeps it always
+            expanded rather than collapsing to icons, matching the mockup.
+        -->
+        <muxc:NavigationView
+            x:Name="Nav"
+            Grid.Row="0"
+            PaneDisplayMode="Left"
+            IsBackButtonVisible="Collapsed"
+            IsSettingsVisible="False"
+            OpenPaneLength="216"
+            Background="{StaticResource WindowBackgroundBrush}"
+            SelectionChanged="OnNavSelectionChanged">
+
+            <muxc:NavigationView.PaneHeader>
+                <StackPanel Margin="4,12,4,20">
+                    <TextBlock Text="Radio Transcriber"
+                               FontSize="19"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="VersionText"
+                               FontSize="11"
+                               Foreground="{StaticResource TextDimBrush}"
+                               Margin="0,2,0,0" />
+                </StackPanel>
+            </muxc:NavigationView.PaneHeader>
+
+            <muxc:NavigationView.MenuItems>
+                <muxc:NavigationViewItem Content="Dashboard" Tag="dashboard" IsSelected="True">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE80F;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
+                <muxc:NavigationViewItem Content="Transcripts" Tag="transcripts">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8BD;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
+                <muxc:NavigationViewItem Content="Alerts" Tag="alerts">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE7BA;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
+                <muxc:NavigationViewItem Content="Statistics" Tag="statistics">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE9D2;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
+                <muxc:NavigationViewItem Content="Unit Logbook" Tag="logbook">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE716;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
+                <muxc:NavigationViewItemSeparator />
+
+                <muxc:NavigationViewItem Content="Settings" Tag="settings">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+            </muxc:NavigationView.MenuItems>
+
+            <Frame x:Name="ContentFrame" />
+        </muxc:NavigationView>
+
+        <!-- Status bar -->
+        <Border Grid.Row="1"
+                Background="{StaticResource SidebarBackgroundBrush}"
+                BorderBrush="{StaticResource BorderBrush2}"
+                BorderThickness="0,1,0,0"
+                Padding="16,7">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Ellipse x:Name="StatusDot"
+                         Grid.Column="0"
+                         Width="8" Height="8"
+                         Fill="{StaticResource TextDimBrush}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,8,0" />
+
+                <TextBlock x:Name="StatusText"
+                           Grid.Column="1"
+                           Text="Idle"
+                           FontSize="12"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           VerticalAlignment="Center" />
+
+                <TextBlock x:Name="DeviceText"
+                           Grid.Column="2"
+                           FontSize="12"
+                           Foreground="{StaticResource TextDimBrush}"
+                           VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,68 @@
+<Page
+    x:Class="RadioTranscriber.App.Pages.DashboardPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WindowBackgroundBrush}">
+
+    <ScrollViewer Padding="28,24">
+        <StackPanel Spacing="20">
+
+            <StackPanel>
+                <TextBlock Text="Dashboard" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
+            </StackPanel>
+
+            <!-- Stat cards. ItemsRepeater in a wrapping layout so the row
+                 reflows on a narrow window instead of clipping. -->
+            <ItemsControl x:Name="StatCards">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="12" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <!-- Monitoring controls -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Monitoring" Style="{StaticResource SectionHeaderStyle}" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="StartButton"
+                                Content="Start monitoring"
+                                Style="{StaticResource SuccessButtonStyle}"
+                                Click="OnStartClick" />
+                        <Button x:Name="StopButton"
+                                Content="Stop"
+                                Style="{StaticResource DangerButtonStyle}"
+                                IsEnabled="False"
+                                Click="OnStopClick" />
+                        <Button Content="Refresh"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Click="OnRefreshClick" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="WatchFolderText"
+                               Style="{StaticResource MetaTextStyle}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Live feed -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="Recent traffic" Style="{StaticResource SectionHeaderStyle}" />
+
+                    <TextBlock x:Name="EmptyFeedText"
+                               Text="Nothing transcribed yet. Start monitoring, or import history from the Python app on the Settings page."
+                               Style="{StaticResource MetaTextStyle}"
+                               TextWrapping="Wrap"
+                               Visibility="Collapsed" />
+
+                    <ItemsControl x:Name="FeedItems" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

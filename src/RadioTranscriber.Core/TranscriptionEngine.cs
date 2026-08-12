@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // TranscriptionEngine.cs
 //
 // Wraps Whisper.net, which is a thin C# layer over whisper.cpp -- the same C++
@@ -11,7 +11,7 @@ using System.Text;
 using Whisper.net;
 using Whisper.net.LibraryLoader;
 
-namespace RadioTranscriber.EngineProto;
+namespace RadioTranscriber.Core;
 
 /// <summary>
 /// Which native library does the work.

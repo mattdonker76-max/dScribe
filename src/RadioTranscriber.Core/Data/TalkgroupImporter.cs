@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // TalkgroupImporter.cs
 //
 // Reads talkgroup and radio-ID spreadsheets.
@@ -20,7 +20,7 @@ using System.Globalization;
 using System.Text;
 using ExcelDataReader;
 
-namespace RadioTranscriber.EngineProto.Data;
+namespace RadioTranscriber.Core.Data;
 
 public static class TalkgroupImporter
 {

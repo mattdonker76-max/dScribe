@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // WatchCommand.cs
 //
 // Console front-end for live monitoring: watch a folder and transcribe
@@ -8,9 +8,10 @@
 // the best place to find out whether the engine keeps up with real traffic.
 // ---------------------------------------------------------------------------
 
-using RadioTranscriber.EngineProto.Alerts;
-using RadioTranscriber.EngineProto.Data;
-using RadioTranscriber.EngineProto.Recordings;
+using RadioTranscriber.Core;
+using RadioTranscriber.Core.Alerts;
+using RadioTranscriber.Core.Data;
+using RadioTranscriber.Core.Recordings;
 
 namespace RadioTranscriber.EngineProto;
 

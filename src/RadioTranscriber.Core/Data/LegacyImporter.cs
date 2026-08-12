@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // LegacyImporter.cs
 //
 // Brings a user's history across from the Python version.
@@ -14,7 +14,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
-namespace RadioTranscriber.EngineProto.Data;
+namespace RadioTranscriber.Core.Data;
 
 public sealed class LegacyImporter(Database database)
 {

@@ -1,0 +1,46 @@
+<Page
+    x:Class="RadioTranscriber.App.Pages.StatisticsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WindowBackgroundBrush}">
+
+    <ScrollViewer Padding="28,24">
+        <StackPanel Spacing="20">
+
+            <StackPanel>
+                <TextBlock Text="Statistics" Style="{StaticResource PageTitleStyle}" />
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
+            </StackPanel>
+
+            <ItemsControl x:Name="StatCards">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="12" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="Busiest talkgroups" Style="{StaticResource SectionHeaderStyle}" />
+                    <ItemsControl x:Name="TalkgroupBars" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="By category" Style="{StaticResource SectionHeaderStyle}" />
+                    <ItemsControl x:Name="CategoryBars" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="Traffic by hour of day" Style="{StaticResource SectionHeaderStyle}" />
+                    <ItemsControl x:Name="HourBars" />
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</Page>

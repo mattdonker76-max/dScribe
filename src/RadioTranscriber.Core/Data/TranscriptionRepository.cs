@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // TranscriptionRepository.cs
 //
 // All SQL for transcriptions, talkgroups, radios and alerts lives here. The
@@ -8,10 +8,10 @@
 
 using System.Globalization;
 using Microsoft.Data.Sqlite;
-using RadioTranscriber.EngineProto.Alerts;
-using RadioTranscriber.EngineProto.Recordings;
+using RadioTranscriber.Core.Alerts;
+using RadioTranscriber.Core.Recordings;
 
-namespace RadioTranscriber.EngineProto.Data;
+namespace RadioTranscriber.Core.Data;
 
 /// <param name="TalkgroupName">Resolved name, or null if the talkgroup is unmapped.</param>
 public sealed record StoredTranscription(
@@ -144,7 +144,11 @@ public sealed class TranscriptionRepository(Database database)
     /// </summary>
     public List<StoredTranscription> GetRecent(int limit = 50, int? talkgroupId = null)
     {
-        var sql = """
+        // Interpolated rather than concatenated -- see the note in GetAlerts
+        // about raw string literals dropping their trailing newline.
+        var where = talkgroupId is not null ? "WHERE t.talkgroup_id = $talkgroup" : "";
+
+        var sql = $"""
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
                    g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
@@ -154,9 +158,10 @@ public sealed class TranscriptionRepository(Database database)
             FROM transcriptions t
             LEFT JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
             LEFT JOIN radios r     ON r.radio_id     = t.radio_id
-            """
-            + (talkgroupId is not null ? " WHERE t.talkgroup_id = $talkgroup" : "")
-            + " ORDER BY t.recorded_at DESC LIMIT $limit;";
+            {where}
+            ORDER BY t.recorded_at DESC
+            LIMIT $limit;
+            """;
 
         using var command = database.CreateCommand(sql);
         command.Parameters.AddWithValue("$limit", limit);
@@ -362,6 +367,199 @@ public sealed class TranscriptionRepository(Database database)
             reader.GetInt64(4),
             reader.IsDBNull(5) ? null : FromDb(reader.GetString(5)),
             reader.IsDBNull(6) ? null : FromDb(reader.GetString(6)));
+    }
+
+    /// <param name="Keyword">Which configured keyword matched.</param>
+    /// <param name="Acknowledged">Whether the user has dismissed it.</param>
+    public sealed record StoredAlert(
+        long AlertId,
+        long TranscriptionId,
+        string Keyword,
+        AlertPriority Priority,
+        DateTime RecordedAt,
+        string? TalkgroupName,
+        int? TalkgroupId,
+        string Text,
+        bool Acknowledged);
+
+    /// <summary>
+    /// Recent alerts, most urgent first, then most recent.
+    /// </summary>
+    public List<StoredAlert> GetAlerts(int limit = 100, bool unacknowledgedOnly = false)
+    {
+        // Built with explicit newlines rather than by concatenating raw string
+        // literals. A raw string literal does not include the newline before
+        // its closing delimiter, so joining two of them glues the last word of
+        // one to the first word of the next -- which produced
+        // "t.talkgroup_idORDER BY" here and a SQL syntax error at runtime.
+        var where = unacknowledgedOnly ? "WHERE a.acknowledged = 0" : "";
+
+        var sql = $"""
+            SELECT a.id, a.transcription_id, a.keyword, a.priority, a.acknowledged,
+                   t.recorded_at, t.talkgroup_id, g.name, t.text
+            FROM alerts a
+            JOIN transcriptions t ON t.id = a.transcription_id
+            LEFT JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
+            {where}
+            ORDER BY CASE a.priority
+                         WHEN 'High' THEN 3 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 1 ELSE 0 END DESC,
+                     t.recorded_at DESC
+            LIMIT $limit;
+            """;
+
+        using var command = database.CreateCommand(sql);
+        command.Parameters.AddWithValue("$limit", limit);
+
+        var results = new List<StoredAlert>();
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            results.Add(new StoredAlert(
+                AlertId: reader.GetInt64(0),
+                TranscriptionId: reader.GetInt64(1),
+                Keyword: reader.GetString(2),
+                Priority: Enum.TryParse<AlertPriority>(reader.GetString(3), out var p) ? p : AlertPriority.None,
+                Acknowledged: reader.GetInt32(4) != 0,
+                RecordedAt: FromDb(reader.GetString(5)),
+                TalkgroupId: reader.IsDBNull(6) ? null : reader.GetInt32(6),
+                TalkgroupName: reader.IsDBNull(7) ? null : reader.GetString(7),
+                Text: reader.GetString(8)));
+        }
+
+        return results;
+    }
+
+    public void AcknowledgeAlert(long alertId)
+    {
+        using var command = database.CreateCommand("UPDATE alerts SET acknowledged = 1 WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", alertId);
+        command.ExecuteNonQuery();
+    }
+
+    public void AcknowledgeAllAlerts()
+    {
+        database.Execute("UPDATE alerts SET acknowledged = 1 WHERE acknowledged = 0;");
+    }
+
+    /// <param name="Name">Operator-assigned name, if the radio has been identified.</param>
+    public sealed record RadioActivity(
+        int RadioId,
+        string? Name,
+        long Transmissions,
+        double TotalSeconds,
+        DateTime FirstHeard,
+        DateTime LastHeard,
+        string? UsualTalkgroup);
+
+    /// <summary>
+    /// Per-radio activity for the unit logbook.
+    /// </summary>
+    /// <remarks>
+    /// "Usual talkgroup" is the one this radio is heard on most. It is the
+    /// single most useful clue for working out who an unidentified unit is,
+    /// which is the whole point of the logbook.
+    /// </remarks>
+    public List<RadioActivity> GetRadioActivity(int limit = 200)
+    {
+        using var command = database.CreateCommand("""
+            SELECT t.radio_id,
+                   r.name,
+                   COUNT(*),
+                   COALESCE(SUM(t.audio_seconds), 0),
+                   MIN(t.recorded_at),
+                   MAX(t.recorded_at),
+                   (SELECT COALESCE(g2.name, 'TG ' || t2.talkgroup_id)
+                    FROM transcriptions t2
+                    LEFT JOIN talkgroups g2 ON g2.talkgroup_id = t2.talkgroup_id
+                    WHERE t2.radio_id = t.radio_id AND t2.talkgroup_id IS NOT NULL
+                    GROUP BY t2.talkgroup_id
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 1)
+            FROM transcriptions t
+            LEFT JOIN radios r ON r.radio_id = t.radio_id
+            WHERE t.radio_id IS NOT NULL
+            GROUP BY t.radio_id
+            ORDER BY COUNT(*) DESC
+            LIMIT $limit;
+            """);
+
+        command.Parameters.AddWithValue("$limit", limit);
+
+        var results = new List<RadioActivity>();
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            results.Add(new RadioActivity(
+                RadioId: reader.GetInt32(0),
+                Name: reader.IsDBNull(1) ? null : reader.GetString(1),
+                Transmissions: reader.GetInt64(2),
+                TotalSeconds: reader.GetDouble(3),
+                FirstHeard: FromDb(reader.GetString(4)),
+                LastHeard: FromDb(reader.GetString(5)),
+                UsualTalkgroup: reader.IsDBNull(6) ? null : reader.GetString(6)));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Sets or clears the operator-assigned name for a radio.
+    /// </summary>
+    public void NameRadio(int radioId, string? name)
+    {
+        using var command = database.CreateCommand("""
+            INSERT INTO radios (radio_id, name, updated_at)
+            VALUES ($id, $name, $updated)
+            ON CONFLICT (radio_id) DO UPDATE SET
+                name = excluded.name,
+                updated_at = excluded.updated_at;
+            """);
+
+        command.Parameters.AddWithValue("$id", radioId);
+        command.Parameters.AddWithValue("$name", string.IsNullOrWhiteSpace(name) ? DBNull.Value : name);
+        command.Parameters.AddWithValue("$updated", ToDb(DateTime.Now));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Calls per hour of the day, for the statistics page.
+    /// </summary>
+    public List<(int Hour, long Calls)> GetHourlyDistribution()
+    {
+        // strftime is SQLite's date formatter; '%H' pulls the hour out of the
+        // ISO-8601 string, which is why storing dates in that format matters.
+        using var command = database.CreateCommand("""
+            SELECT CAST(strftime('%H', recorded_at) AS INTEGER), COUNT(*)
+            FROM transcriptions
+            GROUP BY 1
+            ORDER BY 1;
+            """);
+
+        var results = new List<(int, long)>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) results.Add((reader.GetInt32(0), reader.GetInt64(1)));
+        return results;
+    }
+
+    /// <summary>
+    /// Call counts by talkgroup category.
+    /// </summary>
+    public List<(string Category, long Calls)> GetCategoryBreakdown()
+    {
+        using var command = database.CreateCommand("""
+            SELECT COALESCE(g.category, 'Unmapped'), COUNT(*)
+            FROM transcriptions t
+            LEFT JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
+            GROUP BY 1
+            ORDER BY COUNT(*) DESC;
+            """);
+
+        var results = new List<(string, long)>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) results.Add((reader.GetString(0), reader.GetInt64(1)));
+        return results;
     }
 
     /// <summary>

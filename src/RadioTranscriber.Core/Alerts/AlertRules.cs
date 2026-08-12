@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // AlertRules.cs
 //
 // Keyword alerts: scans a transcript for phrases the user cares about and
@@ -18,7 +18,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace RadioTranscriber.EngineProto.Alerts;
+namespace RadioTranscriber.Core.Alerts;
 
 /// <summary>
 /// How urgent a matched keyword is. Order matters: higher value = more urgent,

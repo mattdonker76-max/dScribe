@@ -1,0 +1,52 @@
+<Page
+    x:Class="RadioTranscriber.App.Pages.TranscriptsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WindowBackgroundBrush}">
+
+    <Grid Padding="28,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="Transcripts" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
+        </StackPanel>
+
+        <!-- Search and filters -->
+        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}" Margin="0,0,0,16">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBox x:Name="SearchBox"
+                         Width="300"
+                         PlaceholderText="Search transcripts..."
+                         KeyDown="OnSearchKeyDown" />
+
+                <ComboBox x:Name="TalkgroupFilter"
+                          Width="220"
+                          PlaceholderText="All talkgroups"
+                          SelectionChanged="OnFilterChanged" />
+
+                <Button Content="Search"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Click="OnSearchClick" />
+
+                <Button Content="Clear"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Click="OnClearClick" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="2">
+            <StackPanel>
+                <TextBlock x:Name="EmptyText"
+                           Style="{StaticResource MetaTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+                <ItemsControl x:Name="ResultItems" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

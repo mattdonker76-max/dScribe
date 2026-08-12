@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // ModelManager.cs
 //
 // Ties the catalog, the downloader and the files on disk together, and answers
@@ -13,7 +13,7 @@
 
 using System.Buffers.Binary;
 
-namespace RadioTranscriber.EngineProto.Models;
+namespace RadioTranscriber.Core.Models;
 
 /// <summary>
 /// What we can tell about a model file by reading its header.

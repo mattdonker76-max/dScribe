@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The desktop application. All engine logic lives in RadioTranscriber.Core;
+    this project is user interface only.
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+
+    <!-- The Windows TFM is what pulls the Windows SDK targeting pack from
+         NuGet. No standalone Windows SDK install is required for C#. -->
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+
+    <RootNamespace>RadioTranscriber.App</RootNamespace>
+    <ApplicationIcon />
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- WinUI 3 has no AnyCPU build; output lands under bin\x64\. -->
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+
+    <!-- Unpackaged for development so it runs with F5 and no MSIX install.
+         Phase 5 revisits this for packaging and signing. -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <EnableMsixTooling>true</EnableMsixTooling>
+
+    <!-- Native code is generated for XAML; this keeps startup quick in Debug. -->
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.3.1" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2526" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RadioTranscriber.Core\RadioTranscriber.Core.csproj" />
+  </ItemGroup>
+
+</Project>

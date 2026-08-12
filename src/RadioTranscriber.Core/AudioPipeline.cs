@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // AudioPipeline.cs
 //
 // Turns a recording on disk into the exact array of numbers Whisper expects.
@@ -20,7 +20,7 @@
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
-namespace RadioTranscriber.EngineProto;
+namespace RadioTranscriber.Core;
 
 /// <summary>
 /// Decodes and conditions radio recordings for Whisper.

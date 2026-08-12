@@ -1,10 +1,11 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // DataCommands.cs
 //
 // Console front-end for the database: import, stats, search. Presentation only.
 // ---------------------------------------------------------------------------
 
-using RadioTranscriber.EngineProto.Data;
+using RadioTranscriber.Core.Alerts;
+using RadioTranscriber.Core.Data;
 
 namespace RadioTranscriber.EngineProto;
 
@@ -128,7 +129,7 @@ public static class DataCommands
                 foreach (var row in rows)
                 {
                     var who = row.TalkgroupName ?? (row.TalkgroupId is null ? row.SystemName : $"TG {row.TalkgroupId}");
-                    var alert = row.HighestPriority != Alerts.AlertPriority.None ? $" [{row.HighestPriority}]" : "";
+                    var alert = row.HighestPriority != AlertPriority.None ? $" [{row.HighestPriority}]" : "";
                     Console.WriteLine($"    {row.RecordedAt:MM-dd HH:mm:ss}  {who,-24}{alert}");
                     Console.WriteLine($"      {Truncate(row.Text, 100)}");
                 }
@@ -156,7 +157,7 @@ public static class DataCommands
         foreach (var row in results)
         {
             var who = row.TalkgroupName ?? (row.TalkgroupId is null ? row.SystemName : $"TG {row.TalkgroupId}");
-            var alert = row.HighestPriority != Alerts.AlertPriority.None ? $" [{row.HighestPriority}]" : "";
+            var alert = row.HighestPriority != AlertPriority.None ? $" [{row.HighestPriority}]" : "";
             var radio = row.RadioName ?? row.RadioId?.ToString();
 
             Console.WriteLine($"  {row.RecordedAt:yyyy-MM-dd HH:mm:ss}  {who}{alert}" +

@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // SystemCapabilities.cs
 //
 // Works out whether this machine can actually run the transcriber.
@@ -17,7 +17,7 @@
 
 using Microsoft.Win32;
 
-namespace RadioTranscriber.EngineProto;
+namespace RadioTranscriber.Core;
 
 /// <param name="Name">The adapter's name as Windows reports it.</param>
 /// <param name="SupportsVulkan">Whether it has a Vulkan driver registered.</param>

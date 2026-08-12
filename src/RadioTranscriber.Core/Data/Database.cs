@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // Database.cs
 //
 // Creates and opens the SQLite database, and owns the schema.
@@ -13,7 +13,7 @@
 
 using Microsoft.Data.Sqlite;
 
-namespace RadioTranscriber.EngineProto.Data;
+namespace RadioTranscriber.Core.Data;
 
 public sealed class Database : IDisposable
 {

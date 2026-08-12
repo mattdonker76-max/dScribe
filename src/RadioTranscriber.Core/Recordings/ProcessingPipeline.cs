@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // ProcessingPipeline.cs
 //
 // Joins the pieces: watch a folder, decode and transcribe each new recording,
@@ -12,9 +12,9 @@
 // ---------------------------------------------------------------------------
 
 using System.Diagnostics;
-using RadioTranscriber.EngineProto.Alerts;
+using RadioTranscriber.Core.Alerts;
 
-namespace RadioTranscriber.EngineProto.Recordings;
+namespace RadioTranscriber.Core.Recordings;
 
 /// <param name="Recording">Which file this came from, and what its name told us.</param>
 /// <param name="Text">The transcript. Empty when no speech was found.</param>

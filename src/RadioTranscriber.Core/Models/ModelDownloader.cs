@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // ModelDownloader.cs
 //
 // Downloads model files. These are between 0.5 and 3 GB, which changes what
@@ -19,7 +19,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 
-namespace RadioTranscriber.EngineProto.Models;
+namespace RadioTranscriber.Core.Models;
 
 /// <param name="BytesReceived">Total bytes on disk so far, including any resumed from a previous attempt.</param>
 /// <param name="TotalBytes">Expected final size, or null if the server didn't say.</param>

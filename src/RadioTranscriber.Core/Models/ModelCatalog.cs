@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // ModelCatalog.cs
 //
 // The list of Whisper models the app knows how to offer.
@@ -12,7 +12,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace RadioTranscriber.EngineProto.Models;
+namespace RadioTranscriber.Core.Models;
 
 /// <summary>
 /// One downloadable model.

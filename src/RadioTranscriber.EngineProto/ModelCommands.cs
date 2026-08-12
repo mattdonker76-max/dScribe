@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // ModelCommands.cs
 //
 // The console front-end for model management: list, download, inspect.
@@ -10,7 +10,7 @@
 // the logic having to be written a second time behind a different UI.
 // ---------------------------------------------------------------------------
 
-using RadioTranscriber.EngineProto.Models;
+using RadioTranscriber.Core.Models;
 
 namespace RadioTranscriber.EngineProto;
 

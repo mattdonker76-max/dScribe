@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // RecordingFilename.cs
 //
 // Extracts metadata from a recording's filename. The recorder encodes when the
@@ -14,7 +14,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace RadioTranscriber.EngineProto.Recordings;
+namespace RadioTranscriber.Core.Recordings;
 
 public enum RecordingMode
 {

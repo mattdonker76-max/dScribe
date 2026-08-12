@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // Program.cs -- Phase 1 engine prototype.
 //
 // Runs the full pipeline (decode -> trim silence -> normalize -> transcribe)
@@ -21,10 +21,11 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using RadioTranscriber.Core;
 using RadioTranscriber.EngineProto;
-using RadioTranscriber.EngineProto.Alerts;
-using RadioTranscriber.EngineProto.Data;
-using RadioTranscriber.EngineProto.Models;
+using RadioTranscriber.Core.Alerts;
+using RadioTranscriber.Core.Data;
+using RadioTranscriber.Core.Models;
 
 // "args" is provided automatically by top-level statements: the command line
 // arguments, same as Python's sys.argv[1:].

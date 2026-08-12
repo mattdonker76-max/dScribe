@@ -1,0 +1,89 @@
+using Microsoft.UI.Xaml;
+using RadioTranscriber.Core.Data;
+
+namespace RadioTranscriber.App;
+
+public partial class App : Application
+{
+    private Window? _window;
+
+    /// <summary>
+    /// The open database, shared by every page.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately a single instance for the app's lifetime. SQLite handles
+    /// concurrent reads fine in WAL mode, and opening a connection per page
+    /// would multiply file handles for no benefit.
+    ///
+    /// This is a static property rather than dependency injection because the
+    /// app is small and one shared service does not justify a container. If
+    /// that changes, this is the seam to replace.
+    /// </remarks>
+    public static Database Database { get; private set; } = null!;
+
+    public static TranscriptionRepository Repository { get; private set; } = null!;
+
+    /// <summary>
+    /// The main window, so pages can reach the shared status bar.
+    /// </summary>
+    /// <remarks>
+    /// WinUI 3 has no <c>Window.Current</c> -- that was UWP, where an app had
+    /// exactly one window. WinUI 3 supports several, so the app has to keep
+    /// its own reference.
+    /// </remarks>
+    public static MainWindow? Main { get; private set; }
+
+    /// <summary>Where crash details are written.</summary>
+    public static string CrashLogPath =>
+        Path.Combine(Path.GetDirectoryName(Database.DefaultPath) ?? ".", "crash.log");
+
+    public App()
+    {
+        InitializeComponent();
+
+        // A XAML exception otherwise terminates the process with nothing but
+        // an "Exception code 0xc000027b" in the Windows event log, which says
+        // nothing about what actually went wrong. Writing the real exception
+        // to a file makes support possible.
+        UnhandledException += (_, e) =>
+        {
+            try
+            {
+                var directory = Path.GetDirectoryName(CrashLogPath);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+                File.AppendAllText(CrashLogPath,
+                    $"""
+
+                    ===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====
+                    {e.Message}
+                    {e.Exception}
+
+                    """);
+            }
+            catch (IOException)
+            {
+                // Logging must never be the thing that crashes the crash handler.
+            }
+        };
+    }
+
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        Database = Database.Open();
+        Repository = new TranscriptionRepository(Database);
+
+        Main = new MainWindow();
+        _window = Main;
+
+        _window.Closed += (_, _) =>
+        {
+            // Stop transcribing before closing the database, or an in-flight
+            // save would fail on a disposed connection.
+            Services.MonitoringService.Instance.Stop();
+            Database.Dispose();
+        };
+
+        _window.Activate();
+    }
+}

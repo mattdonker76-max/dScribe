@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // RecordingCommands.cs
 //
 // Console diagnostics for filename parsing. Presentation only -- the parsing
@@ -9,7 +9,7 @@
 // recording on disk and printing what it found is how that gets caught.
 // ---------------------------------------------------------------------------
 
-using RadioTranscriber.EngineProto.Recordings;
+using RadioTranscriber.Core.Recordings;
 
 namespace RadioTranscriber.EngineProto;
 

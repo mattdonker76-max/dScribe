@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // RecordingWatcher.cs
 //
 // Watches the recordings folder and reports files once they are safe to read.
@@ -22,7 +22,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 
-namespace RadioTranscriber.EngineProto.Recordings;
+namespace RadioTranscriber.Core.Recordings;
 
 /// <param name="Path">Full path to the recording.</param>
 /// <param name="Metadata">What the filename told us about it.</param>

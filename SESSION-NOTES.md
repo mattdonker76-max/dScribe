@@ -1,5 +1,76 @@
 # Session Notes
 
+## 2026-08-11 — Phase 4: WinUI 3 interface
+
+The app runs, in the Mockup A palette, showing real data. Six pages:
+Dashboard, Transcripts, Alerts, Statistics, Unit Logbook, Settings.
+
+### Solution restructured
+```
+RadioTranscriber.Core        engine: audio, transcription, watching, alerts, data
+RadioTranscriber.EngineProto console tool (benchmarks, imports, diagnostics)
+RadioTranscriber.App         WinUI 3 desktop app
+```
+Both front-ends reference Core, so they run identical engine code. Without this
+they would drift, and the one users actually run would get less testing.
+
+### Verified working
+- **Dashboard** — stat cards, monitoring start/stop, live feed of transcript
+  cards with category dots and unit IDs.
+- **Statistics** — busiest talkgroups, category breakdown in palette colours,
+  traffic by hour. Bars are hand-built from `Border` and `Grid`; a charting
+  library would have been another dependency and another licence to vet.
+- **All six pages** navigate without crashing (driven via UI Automation).
+- **All 12 repository queries pass** against the real database.
+
+Toolchain confirmed earlier: Visual Studio Community 2022 17.14 with the
+Windows App SDK C# components. **No standalone Windows SDK is installed and
+none is needed** — WinUI 3 for C# gets its targeting pack from the
+`net9.0-windows10.0.19041.0` moniker and its build tools from NuGet.
+
+### Three bugs found by running it, not by reading it
+1. **`GetAlerts` produced invalid SQL.** Concatenating two raw string literals
+   glued `t.talkgroup_id` to `ORDER BY`, because a raw string literal does not
+   include the newline before its closing delimiter. It crashed the whole app
+   on opening Alerts. Both this and `GetRecent` now interpolate a `{where}`
+   placeholder instead of concatenating.
+2. **Control text was nearly unreadable.** WinUI rendered its built-in controls
+   with light-theme foregrounds over the dark palette. Fixed with
+   `RequestedTheme="Dark"` on the Application — Mockup A is dark-only, so the
+   app declares that rather than following the system setting.
+3. **The window opened too small** for a sidebar plus a row of stat cards.
+
+### Crash logging earns its place
+A XAML exception kills the process leaving only "Exception code 0xc000027b" in
+the Windows event log, which says nothing. `App.UnhandledException` now writes
+the real exception to `%LOCALAPPDATA%\RadioTranscriber\crash.log` — that is what
+identified bug 1 in one run, after a wrong guess from the event log alone.
+
+Navigation is also now failure-tolerant: `Frame.NavigationFailed` is handled, so
+one broken page costs the user that page rather than their monitoring session.
+
+### WinUI notes worth keeping
+- **No `Window.Current`** — that was UWP. WinUI 3 supports multiple windows, so
+  `App.Main` holds the reference.
+- **Pickers and dialogs need an explicit owner.** `FolderPicker` requires
+  `InitializeWithWindow`, `ContentDialog` requires `XamlRoot`; without them they
+  throw rather than appear.
+- **Background events must be marshalled** to the UI thread with
+  `DispatcherQueue.TryEnqueue`, or WinUI throws. `MonitoringService` does this.
+- **WinUI 3 is x64-only** — output is under `bin\x64\`, not `bin\`.
+- Cards are built in code rather than as `DataTemplate`s. A template would have
+  needed four value converters for colour, duration, relative time and alert
+  styling; one readable method is better value while the design moves.
+
+### Still to do in this phase
+- Conversation threading (group transcripts with the 2-minute gap rule).
+- Audio playback from transcript cards.
+- Retention cleanup actually deleting expired audio.
+- Alert sounds and notifications.
+- The Settings model picker cannot yet download a missing model with progress —
+  the service supports it, the UI does not call it.
+
+
 ## 2026-08-11 — Phase 3: SQLite data layer
 
 Transcriptions now persist, with talkgroup names, radio IDs, alerts and
