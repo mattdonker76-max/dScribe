@@ -73,10 +73,21 @@ public sealed partial class SettingsPage
     // Export and import
     // -----------------------------------------------------------------------
 
-    private async void OnExportBackupClick(object sender, RoutedEventArgs e)
+    private async void OnExportBackupClick(object sender, RoutedEventArgs e) =>
+        await ExportBackupAsync(BackupIncludeAudioCheck.IsChecked == true);
+
+    /// <summary>
+    /// Exports a backup, returning true only if one was actually written.
+    /// </summary>
+    /// <remarks>
+    /// Separate from the click handler so the destructive dialogs can force
+    /// <paramref name="includeAudio"/> on and await the result. A pre-deletion
+    /// backup that skipped the audio would be missing precisely the thing that
+    /// is about to become unrecoverable.
+    /// </remarks>
+    private async Task<bool> ExportBackupAsync(bool includeAudio)
     {
         var settings = AppSettings.Load();
-        var includeAudio = BackupIncludeAudioCheck.IsChecked == true;
 
         var picker = new FileSavePicker
         {
@@ -87,7 +98,7 @@ public sealed partial class SettingsPage
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
 
         var file = await picker.PickSaveFileAsync();
-        if (file is null) return;
+        if (file is null) return false;
 
         BackupResultText.Text = "Exporting...";
         BackupResultText.Foreground = Brush("TextMutedBrush");
@@ -114,11 +125,13 @@ public sealed partial class SettingsPage
                 (manifest.IncludesAudio ? $" and {manifest.AudioFileCount:N0} audio files" : "") +
                 $" to {file.Path} ({size:N1} MB)";
             BackupResultText.Foreground = Brush("SuccessBrush");
+            return true;
         }
         catch (Exception ex)
         {
             BackupResultText.Text = $"Export failed: {ex.Message}";
             BackupResultText.Foreground = Brush("AlertHighBrush");
+            return false;
         }
     }
 
@@ -241,23 +254,19 @@ public sealed partial class SettingsPage
             return;
         }
 
-        // Read on the UI thread and pass the plain bool onwards. XAML controls
-        // have thread affinity, so reading IsChecked inside the Task.Run lambda
-        // below would throw before any work started.
-        var deleteAudio = DeleteAudioCheck.IsChecked == true;
-
         var confirmed = await ConfirmDestructiveAsync(
             "Clear traffic",
-            $"This deletes {totals.Transcriptions:N0} transcriptions and {totals.Alerts:N0} alerts."
-            + (deleteAudio ? "\n\nThe audio files will be deleted too." : "\n\nThe audio files will be kept.")
-            + "\n\nYour talkgroup names, unit names, alert keywords and settings are NOT affected.",
+            $"This deletes {totals.Transcriptions:N0} transcriptions, {totals.Alerts:N0} alerts "
+            + "and their audio files.\n\n"
+            + "Your talkgroup names, unit names, alert keywords and settings are NOT "
+            + "affected, and nothing waiting in Live is touched.",
             "Clear traffic");
 
         if (!confirmed) return;
 
         try
         {
-            var result = await Task.Run(() => App.Repository.ClearTraffic(deleteAudio));
+            var result = await Task.Run(() => App.Repository.ClearTraffic(deleteAudio: true));
 
             ClearResultText.Text =
                 $"Cleared {result.TranscriptionsDeleted:N0} transcriptions, {result.AlertsDeleted:N0} alerts"
@@ -277,16 +286,13 @@ public sealed partial class SettingsPage
     {
         var totals = App.Repository.GetTotals();
 
-        // See OnClearTrafficClick: read off the control before leaving the UI thread.
-        var deleteAudio = DeleteAudioCheck.IsChecked == true;
-
         var confirmed = await ConfirmDestructiveAsync(
             "Full reset",
             $"This clears all data.\n\n"
             + $"Deleted: {totals.Transcriptions:N0} transcriptions, {totals.Alerts:N0} alerts, "
-            + $"{totals.Talkgroups:N0} talkgroups and every unit name you have assigned."
-            + (deleteAudio ? "\n\nThe audio files will be deleted too." : "")
-            + "\n\nYour settings and radio codes are kept. You will need to import "
+            + $"their audio files, {totals.Talkgroups:N0} talkgroups and every unit name "
+            + "you have assigned.\n\n"
+            + "Your settings and radio codes are kept. You will need to import "
             + "your talkgroup spreadsheet again.",
             "Reset everything");
 
@@ -294,7 +300,7 @@ public sealed partial class SettingsPage
 
         try
         {
-            var result = await Task.Run(() => App.Repository.ResetEverything(deleteAudio));
+            var result = await Task.Run(() => App.Repository.ResetEverything(deleteAudio: true));
 
             ClearResultText.Text =
                 $"Reset. Removed {result.TranscriptionsDeleted:N0} transcriptions and all talkgroup and unit names.";
@@ -323,7 +329,7 @@ public sealed partial class SettingsPage
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = "Back up first",
+            PrimaryButtonText = "Back up first (with audio)",
             SecondaryButtonText = confirmText,
             CloseButtonText = "Cancel",
             // Cancel is the default: a stray Enter on a destructive dialog
@@ -336,10 +342,16 @@ public sealed partial class SettingsPage
 
         if (choice == ContentDialogResult.Primary)
         {
-            // Take the backup, then ask again. Chaining rather than assuming
-            // consent: having backed up is not the same as having agreed to
-            // delete.
-            OnExportBackupClick(this, new RoutedEventArgs());
+            // Audio is forced on here regardless of the export checkbox. This
+            // is the backup taken moments before the audio is deleted, so it
+            // is the one that must contain it.
+            //
+            // Awaited, not fire-and-forget: the user must see whether the
+            // export actually succeeded before deciding to delete.
+            await ExportBackupAsync(includeAudio: true);
+
+            // Deliberately not chaining into the delete. Having taken a backup
+            // is not the same as having agreed to destroy the original.
             return false;
         }
 

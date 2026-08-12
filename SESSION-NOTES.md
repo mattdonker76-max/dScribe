@@ -493,3 +493,63 @@ worth checking on a GPU-less VM before release.
   publishing requirements.
 - Do you want to switch SDRTrunk back to CBR now that VBR is proven to work, or
   leave it? No longer a correctness issue either way.
+
+## 2026-08-12 - Data loss during testing, and what changed because of it
+
+**414 audio files were permanently deleted from `Radio-Data\Transcribed` while
+verifying a fix.** The transcripts survived and the database was restored from a
+snapshot; the audio was not recoverable, because `File.Delete` bypasses the
+Recycle Bin.
+
+What went wrong, in order:
+
+1. `Clear traffic` and `Full reset` both read `DeleteAudioCheck.IsChecked` from
+   *inside* a `Task.Run` lambda. XAML controls have thread affinity, so that
+   throws on a threadpool thread before any work begins. The button reported a
+   red failure and deleted nothing. Export and Import were unaffected because
+   they capture their values into locals first.
+2. The fix was verified by driving the real app against the real database. Only
+   `%LOCALAPPDATA%\RadioTranscriber` was snapshotted first - which covers the
+   database but not the audio, which lives under `Radio-Data`. **The backup
+   covered half of what the action destroys.**
+3. The `Also delete the audio files` checkbox shipped `IsChecked="True"`, so the
+   destructive option was armed by default and was never checked before running.
+
+**Lesson: never run a destructive action against live data to verify a fix.**
+Test it against a copy, or hand it to Matt. If live data is genuinely the only
+option, back up *everything the action can reach*, not just the obvious store -
+and enumerate that list from the code being tested, not from memory.
+
+### The design change that came out of it
+
+Matt's call, and it is the right one: clearing traffic now always deletes the
+audio, and the checkbox is gone. Half-deleting left orphaned files that nothing
+referenced and that retention could never reclaim, since retention works from
+database rows.
+
+That is only safe because the escape hatch is real, so the escape hatch was
+fixed to match:
+
+- `Back up first` on either destructive dialog now forces `includeAudio: true`,
+  regardless of the export checkbox. It is the backup taken moments before the
+  audio becomes unrecoverable, so it is the one that must contain it.
+- It is now awaited rather than fire-and-forget, so the user sees whether the
+  export succeeded before choosing to delete.
+- It still does not chain into the delete. Having taken a backup is not the same
+  as having agreed to destroy the original.
+
+The manual `Export backup...` keeps its audio checkbox - a routine backup that
+stays small is the point there.
+
+`Full reset` also stopped claiming it returns the app "to how it was on first
+run". It clears the database, but `settings.json` and `radio_codes.json` live
+outside it and survive.
+
+### Still unverified
+
+The destructive buttons have not been exercised interactively since the fix.
+The failing path was proven fixed (`Cleared 1,445 transcriptions, 46 alerts,
+414 audio files` where it previously said `Failed:`), but the new
+always-delete-audio wiring and the forced-audio backup path have only been
+compiled, not clicked. Matt should test `Back up first`, confirm the .zip
+contains audio, then clear and re-import.

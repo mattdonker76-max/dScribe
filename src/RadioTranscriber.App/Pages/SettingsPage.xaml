@@ -213,20 +213,15 @@
             <Border Style="{StaticResource PanelBorderStyle}" BorderBrush="{StaticResource AlertHighBrush}">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Start over" Style="{StaticResource SectionHeaderStyle}" />
-                    <TextBlock Text="Both of these ask for confirmation, and offer to export a backup first."
+                    <TextBlock Text="Both of these delete the audio as well, so nothing is left orphaned on disk. Both ask for confirmation, and offer to export a backup first — that backup always includes the audio, so an import puts everything back."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
-
-                    <!-- Unchecked by default: a destructive option should never
-                         come pre-armed. Leaving it on cost 414 audio files during
-                         testing on 2026-08-12. -->
-                    <CheckBox x:Name="DeleteAudioCheck" Content="Also delete the audio files" />
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Content="Clear traffic" Style="{StaticResource SubtleButtonStyle}" Click="OnClearTrafficClick" />
                         <Button Content="Full reset" Style="{StaticResource DangerButtonStyle}" Click="OnFullResetClick" />
                     </StackPanel>
 
-                    <TextBlock Text="Clear traffic removes transcripts and alerts, but keeps your talkgroup names, unit names, keywords and settings. Full reset also removes talkgroup and unit names; your settings and radio codes are kept."
+                    <TextBlock Text="Clear traffic removes transcripts, alerts and their audio, but keeps your talkgroup names, unit names, keywords and settings. Full reset also removes talkgroup and unit names; your settings and radio codes are kept. Nothing waiting in Live is ever touched."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Name="ClearResultText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>
