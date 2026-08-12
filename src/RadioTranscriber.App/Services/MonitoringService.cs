@@ -205,7 +205,12 @@ public sealed class MonitoringService
 
         try
         {
-            var result = App.Repository.CleanupAudio(settings.AudioRetentionDays);
+            // One rule or the other, never both. Combining them would make the
+            // outcome hard to predict, which defeats the purpose of a promise
+            // about either time or disk.
+            var result = settings.RetentionMode == "size"
+                ? App.Repository.CleanupAudioBySize((long)(settings.AudioRetentionGigabytes * 1024 * 1024 * 1024))
+                : App.Repository.CleanupAudio(settings.AudioRetentionDays);
 
             if (result.Deleted > 0)
             {

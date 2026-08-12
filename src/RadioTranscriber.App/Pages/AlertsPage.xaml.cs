@@ -166,4 +166,16 @@ public sealed partial class AlertsPage : Page
         var path = await Services.ExportService.SaveHtmlAsync(html, "alert-log");
         if (path is not null) Services.ExportService.Open(path);
     }
+
+    private async void OnExportCsvClick(object sender, RoutedEventArgs e)
+    {
+        var alerts = App.Repository.GetAlerts(2000, UnreadOnlyToggle.IsOn);
+        if (alerts.Count == 0)
+        {
+            SubtitleText.Text = "Nothing to export.";
+            return;
+        }
+
+        await Services.ExportService.SaveCsvAsync(Core.Export.CsvReport.Alerts(alerts), "alert-log");
+    }
 }

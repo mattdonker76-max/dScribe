@@ -232,6 +232,48 @@ public static class CardFactory
         new() { Text = text, Style = Style("MetaTextStyle") };
 
     /// <summary>
+    /// Plays every transmission in a conversation, in order.
+    /// </summary>
+    private static Button PlayAllButton(List<string> paths)
+    {
+        var button = new Button
+        {
+            Content = $"play all ({paths.Count})",
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            FontSize = 11,
+            Foreground = Brush("AccentBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        button.Click += (_, _) =>
+        {
+            var player = Services.AudioPlayer.Instance;
+
+            if (player.IsPlayingQueue)
+            {
+                player.Stop();
+                button.Content = $"play all ({paths.Count})";
+                return;
+            }
+
+            player.PlayAll(paths);
+            button.Content = "stop";
+
+            Action? onStopped = null;
+            onStopped = () =>
+            {
+                button.DispatcherQueue.TryEnqueue(() => button.Content = $"play all ({paths.Count})");
+                player.Stopped -= onStopped;
+            };
+            player.Stopped += onStopped;
+        };
+
+        return button;
+    }
+
+    /// <summary>
     /// A small play/stop toggle for one recording.
     /// </summary>
     /// <remarks>
@@ -320,6 +362,12 @@ public static class CardFactory
         });
 
         if (thread.HasAlert) titles.Children.Add(PriorityBadge(thread.HighestPriority));
+
+        // Play the whole exchange. This is how an incident is actually
+        // reviewed -- clicking play on each transmission in turn is the
+        // friction that stops people listening at all.
+        var playable = thread.Transmissions.Where(t => t.CanPlayAudio).Select(t => t.AudioPath!).ToList();
+        if (playable.Count > 1) titles.Children.Add(PlayAllButton(playable));
 
         Grid.SetColumn(titles, 1);
         header.Children.Add(titles);

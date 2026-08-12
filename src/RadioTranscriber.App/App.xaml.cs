@@ -102,6 +102,7 @@ public partial class App : Application
             // Remove the tray icon first; a leftover icon that does nothing
             // until the user hovers over it is a common and irritating bug.
             Main?.DisposeTray();
+            Services.DigestScheduler.Instance.Stop();
 
             // Stop transcribing before closing the database, or an in-flight
             // save would fail on a disposed connection.
@@ -112,5 +113,9 @@ public partial class App : Application
         _window.Activate();
 
         StartMonitoringIfConfigured();
+
+        // Checks at startup as well as on its interval, so a digest missed
+        // while the app was closed is still written.
+        Services.DigestScheduler.Instance.Start();
     }
 }

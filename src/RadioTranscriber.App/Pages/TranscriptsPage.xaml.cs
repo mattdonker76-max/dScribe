@@ -228,4 +228,23 @@ public sealed partial class TranscriptsPage : Page
         var path = await ExportService.SaveHtmlAsync(html, "radio-traffic-digest");
         if (path is not null) ExportService.Open(path);
     }
+
+    /// <summary>
+    /// Exports the same filtered rows as CSV.
+    /// </summary>
+    /// <remarks>
+    /// Uses the identical result set as the HTML export, so the two can never
+    /// disagree about what "this selection" means.
+    /// </remarks>
+    private async void OnExportCsvClick(object sender, RoutedEventArgs e)
+    {
+        if (_current.Count == 0)
+        {
+            SubtitleText.Text = "Nothing to export with these filters.";
+            return;
+        }
+
+        var csv = CsvReport.Transcriptions(_current);
+        await ExportService.SaveCsvAsync(csv, "radio-transcripts");
+    }
 }

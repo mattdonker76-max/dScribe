@@ -888,6 +888,105 @@ public sealed class TranscriptionRepository(Database database)
         return new CleanupResult(deleted, freed, missing);
     }
 
+    /// <summary>
+    /// Deletes the oldest audio until total usage is under a cap.
+    /// </summary>
+    /// <remarks>
+    /// "Keep 30 days" is a promise about time, which says nothing about disk:
+    /// a busy week could be 40 GB. A size cap is a promise about disk, which
+    /// is what people actually want to control.
+    ///
+    /// Oldest first, so what survives is the recent traffic someone might
+    /// still want to hear. Transcripts are never touched -- only audio.
+    /// </remarks>
+    public CleanupResult CleanupAudioBySize(long maxBytes)
+    {
+        if (maxBytes <= 0) return new CleanupResult(0, 0, 0);
+
+        // Newest first, so the running total keeps the most recent audio and
+        // everything past the cap is a deletion candidate.
+        using var select = database.CreateCommand("""
+            SELECT id, audio_path
+            FROM transcriptions
+            WHERE audio_expired = 0 AND audio_path IS NOT NULL
+            ORDER BY recorded_at DESC;
+            """);
+
+        var doomed = new List<(long Id, string Path)>();
+        long running = 0;
+
+        using (var reader = select.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var id = reader.GetInt64(0);
+                var path = reader.GetString(1);
+
+                long size = 0;
+                try
+                {
+                    if (File.Exists(path)) size = new FileInfo(path).Length;
+                }
+                catch (IOException)
+                {
+                    // Unreadable size: treat as zero rather than abandoning the
+                    // sweep over one awkward file.
+                }
+
+                if (running + size <= maxBytes) running += size;
+                else doomed.Add((id, path));
+            }
+        }
+
+        return DeleteAudio(doomed);
+    }
+
+    /// <summary>
+    /// Deletes the given audio files and marks their rows expired.
+    /// </summary>
+    private CleanupResult DeleteAudio(List<(long Id, string Path)> items)
+    {
+        if (items.Count == 0) return new CleanupResult(0, 0, 0);
+
+        var deleted = 0;
+        var missing = 0;
+        long freed = 0;
+
+        using var transaction = database.BeginTransaction();
+
+        foreach (var (id, path) in items)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    freed += new FileInfo(path).Length;
+                    File.Delete(path);
+                    deleted++;
+                }
+                else
+                {
+                    missing++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Locked: skip and retry next run rather than marking it
+                // expired while the file is still present.
+                continue;
+            }
+
+            using var update = database.CreateCommand(
+                "UPDATE transcriptions SET audio_expired = 1 WHERE id = $id;");
+            update.Transaction = transaction;
+            update.Parameters.AddWithValue("$id", id);
+            update.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return new CleanupResult(deleted, freed, missing);
+    }
+
     /// <param name="WithAudio">Rows whose audio file is still on disk.</param>
     public sealed record StorageUsage(long WithAudio, long Expired, long BytesOnDisk);
 

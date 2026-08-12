@@ -40,6 +40,32 @@ public static class ExportService
     }
 
     /// <summary>
+    /// Saves a CSV file.
+    /// </summary>
+    /// <remarks>
+    /// UTF-8 with a BOM. Excel assumes the system codepage for a BOM-less UTF-8
+    /// file, which turns any non-ASCII character in a transcript into mojibake
+    /// on open -- a small detail that makes the export look broken.
+    /// </remarks>
+    public static async Task<string?> SaveCsvAsync(string csv, string suggestedName)
+    {
+        var picker = new FileSavePicker
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            SuggestedFileName = $"{suggestedName}-{DateTime.Now:yyyy-MM-dd}",
+        };
+
+        picker.FileTypeChoices.Add("Comma-separated values", [".csv"]);
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Main));
+
+        var file = await picker.PickSaveFileAsync();
+        if (file is null) return null;
+
+        await File.WriteAllTextAsync(file.Path, csv, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        return file.Path;
+    }
+
+    /// <summary>
     /// Opens a saved report in the default browser.
     /// </summary>
     /// <remarks>

@@ -92,6 +92,29 @@
                 </StackPanel>
             </Border>
 
+            <!-- Daily digest -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Daily digest" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="Writes an HTML summary of the previous day's traffic into the Daily Digest folder — conversations, busiest talkgroups and alerts, in one printable page."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <CheckBox x:Name="DailyDigestCheck" Content="Generate a digest each day" />
+                        <TimePicker x:Name="DigestTimePicker" Header="At" ClockIdentifier="24HourClock" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Generate yesterday's now"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Click="OnGenerateDigestClick" />
+                        <TextBlock x:Name="DigestResultText"
+                                   Style="{StaticResource MetaTextStyle}"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Behaviour -->
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">
@@ -119,9 +142,25 @@
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Audio retention" Style="{StaticResource SectionHeaderStyle}" />
-                    <TextBlock Text="Transcripts are always kept. This controls how long the audio files themselves are retained."
+                    <TextBlock Text="Transcripts are always kept, and only audio in Transcribed is affected — nothing waiting in Live is ever deleted."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
-                    <ComboBox x:Name="RetentionCombo" Width="260" />
+
+                    <RadioButtons x:Name="RetentionModeRadios" MaxColumns="2">
+                        <RadioButton x:Name="RetentionByDays" Content="Keep for a number of days" />
+                        <RadioButton x:Name="RetentionBySize" Content="Keep under a disk limit" />
+                    </RadioButtons>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <ComboBox x:Name="RetentionCombo" Width="220" Header="Age limit" />
+                        <NumberBox x:Name="RetentionSizeBox"
+                                   Header="Disk limit (GB)"
+                                   Width="150"
+                                   Minimum="1" Maximum="2000"
+                                   SpinButtonPlacementMode="Compact" />
+                    </StackPanel>
+
+                    <TextBlock Text="A disk limit is a promise about space; an age limit is a promise about time. A busy week can be tens of gigabytes, so the disk limit is usually the more predictable choice."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
 
                     <Rectangle Style="{StaticResource SeparatorStyle}" />
 

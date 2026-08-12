@@ -8,6 +8,7 @@
 // hand when support asks them to.
 // ---------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RadioTranscriber.Core.Data;
@@ -91,6 +92,37 @@ public sealed class AppSettings
     /// </remarks>
     [JsonPropertyName("autoStartMonitoring")]
     public bool AutoStartMonitoring { get; set; }
+
+    /// <summary>Write a digest of the previous day's traffic each morning.</summary>
+    [JsonPropertyName("dailyDigestEnabled")]
+    public bool DailyDigestEnabled { get; set; }
+
+    /// <summary>
+    /// When to write it, as "HH:mm". Stored as text so the settings file stays
+    /// hand-editable; TimeSpan serialises as an unhelpful duration otherwise.
+    /// </summary>
+    [JsonPropertyName("dailyDigestTime")]
+    public string DailyDigestTimeText { get; set; } = "06:00";
+
+    /// <summary>
+    /// Parsed digest time, defaulting to 06:00 if the text is unusable.
+    /// </summary>
+    public TimeSpan DailyDigestTime =>
+        TimeSpan.TryParse(DailyDigestTimeText, CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// Retention rule. Days is predictable in time, size is predictable in
+    /// disk; users want one or the other, not a combination they must reason
+    /// about.
+    /// </summary>
+    [JsonPropertyName("retentionMode")]
+    public string RetentionMode { get; set; } = "days";
+
+    /// <summary>Cap in gigabytes, when retention is size-based.</summary>
+    [JsonPropertyName("audioRetentionGigabytes")]
+    public double AudioRetentionGigabytes { get; set; } = 20;
 
     public static string SettingsPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath)!, "settings.json");

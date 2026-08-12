@@ -71,6 +71,11 @@
                             Style="{StaticResource SubtleButtonStyle}"
                             VerticalAlignment="Bottom"
                             Click="OnExportClick" />
+
+                    <Button Content="Export CSV"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            Click="OnExportCsvClick" />
                 </StackPanel>
 
             </StackPanel>

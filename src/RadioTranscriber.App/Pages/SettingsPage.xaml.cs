@@ -56,12 +56,59 @@ public sealed partial class SettingsPage : Page
         RetentionCombo.SelectedIndex = Math.Max(0,
             Array.FindIndex(RetentionOptions, o => o.Days == _settings.AudioRetentionDays));
 
+        var bySize = _settings.RetentionMode == "size";
+        RetentionByDays.IsChecked = !bySize;
+        RetentionBySize.IsChecked = bySize;
+        RetentionSizeBox.Value = _settings.AudioRetentionGigabytes;
+
+        DailyDigestCheck.IsChecked = _settings.DailyDigestEnabled;
+
+        // TimePicker wants a TimeSpan; the setting is stored as text so the
+        // file stays hand-editable.
+        DigestTimePicker.Time = _settings.DailyDigestTime;
+
         await LoadModelsAsync();
         ShowGpu();
         RefreshStorage();
     }
 
     private void OnRefreshStorageClick(object sender, RoutedEventArgs e) => RefreshStorage();
+
+    /// <summary>
+    /// Writes yesterday's digest immediately, so the user can see what the
+    /// feature produces without waiting until tomorrow morning.
+    /// </summary>
+    private void OnGenerateDigestClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var yesterday = DateTime.Today.AddDays(-1);
+
+            // Overwrite, because this is an explicit request rather than the
+            // scheduled run: the user pressing the button expects a file.
+            var path = DigestScheduler.Instance.Generate(AppSettings.Load(), yesterday, overwrite: true);
+
+            if (path is null)
+            {
+                DigestResultText.Text = $"No traffic recorded on {yesterday:d MMM yyyy}, so no digest was written.";
+                DigestResultText.Foreground =
+                    (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextMutedBrush"];
+                return;
+            }
+
+            DigestResultText.Text = $"Written to {path}";
+            DigestResultText.Foreground =
+                (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SuccessBrush"];
+
+            ExportService.Open(path);
+        }
+        catch (Exception ex)
+        {
+            DigestResultText.Text = $"Could not write the digest: {ex.Message}";
+            DigestResultText.Foreground =
+                (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlertHighBrush"];
+        }
+    }
 
     /// <summary>
     /// Spells out the four subfolders.
@@ -477,6 +524,14 @@ public sealed partial class SettingsPage : Page
         {
             _settings.AudioRetentionDays = RetentionOptions[RetentionCombo.SelectedIndex].Days;
         }
+
+        _settings.RetentionMode = RetentionBySize.IsChecked == true ? "size" : "days";
+        _settings.AudioRetentionGigabytes = RetentionSizeBox.Value is > 0 and not double.NaN
+            ? RetentionSizeBox.Value
+            : 20;
+
+        _settings.DailyDigestEnabled = DailyDigestCheck.IsChecked == true;
+        _settings.DailyDigestTimeText = DigestTimePicker.Time.ToString(@"hh\:mm");
 
         _settings.Save();
 
