@@ -54,9 +54,18 @@ public sealed class MonitoringService
 
         var settings = AppSettings.Load();
 
-        if (!Directory.Exists(settings.RecordingsFolder))
+        var folders = settings.Folders;
+
+        // Created rather than demanded: on a first run the user has set a root
+        // but the subfolders do not exist yet, and failing here would be a
+        // pointless obstacle.
+        try
         {
-            Problem?.Invoke($"Recordings folder not found: {settings.RecordingsFolder}");
+            folders.EnsureCreated();
+        }
+        catch (Exception ex)
+        {
+            Problem?.Invoke($"Could not create recording folders under {folders.Root}: {ex.Message}");
             return;
         }
 
@@ -92,12 +101,15 @@ public sealed class MonitoringService
         }
 
         var alertRules = await AlertRules.LoadAsync(settings.AlertsConfigPath);
-        var pipeline = new ProcessingPipeline(_engine, alertRules);
+        var pipeline = new ProcessingPipeline(_engine, alertRules, folders, settings.UseFailedFolder);
 
         _cancellation = new CancellationTokenSource();
-        _watcher = new RecordingWatcher(settings.RecordingsFolder, new RecordingWatcherOptions
+        _watcher = new RecordingWatcher(folders.Live, new RecordingWatcherOptions
         {
-            ProcessExisting = settings.ProcessExistingOnStart,
+            // Always true now. Everything in Live is unprocessed by definition,
+            // so there is no such thing as an existing file to skip -- which
+            // also removes the trap where a backlog was stranded forever.
+            ProcessExisting = true,
         });
 
         pipeline.Processed += result =>

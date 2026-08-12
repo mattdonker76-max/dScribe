@@ -17,16 +17,26 @@
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Recordings folder" Style="{StaticResource SectionHeaderStyle}" />
-                    <TextBlock Text="The folder your SDR software writes recordings to. New files here are transcribed automatically while monitoring is running."
+                    <TextBlock Text="One folder holding everything. Point your SDR software at the Live subfolder; audio moves to Transcribed once processed."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <TextBox x:Name="FolderBox" Width="520" IsReadOnly="True" />
-                        <Button Content="Browse..." Style="{StaticResource SubtleButtonStyle}" Click="OnBrowseClick" />
+                        <TextBox x:Name="FolderBox" Width="520" IsReadOnly="True" Header="Root folder" />
+                        <Button Content="Browse..." Style="{StaticResource SubtleButtonStyle}"
+                                VerticalAlignment="Bottom" Click="OnBrowseClick" />
                     </StackPanel>
 
-                    <CheckBox x:Name="ProcessExistingCheck"
-                              Content="Also transcribe files already in the folder when monitoring starts" />
+                    <Border Background="{StaticResource InsetBackgroundBrush}" CornerRadius="6" Padding="12,10">
+                        <StackPanel Spacing="3">
+                            <TextBlock x:Name="LiveFolderText" Style="{StaticResource MetaTextStyle}" IsTextSelectionEnabled="True" />
+                            <TextBlock x:Name="TranscribedFolderText" Style="{StaticResource MetaTextStyle}" IsTextSelectionEnabled="True" />
+                            <TextBlock x:Name="FailedFolderText" Style="{StaticResource MetaTextStyle}" IsTextSelectionEnabled="True" />
+                            <TextBlock x:Name="DigestFolderText" Style="{StaticResource MetaTextStyle}" IsTextSelectionEnabled="True" />
+                        </StackPanel>
+                    </Border>
+
+                    <CheckBox x:Name="UseFailedFolderCheck"
+                              Content="Move recordings that fail to transcribe into the Failed folder" />
                 </StackPanel>
             </Border>
 

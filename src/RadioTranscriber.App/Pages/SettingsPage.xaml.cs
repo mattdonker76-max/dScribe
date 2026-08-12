@@ -5,6 +5,7 @@ using RadioTranscriber.App.Services;
 using RadioTranscriber.Core;
 using RadioTranscriber.Core.Data;
 using RadioTranscriber.Core.Models;
+using RadioTranscriber.Core.Recordings;
 using Windows.Storage.Pickers;
 
 namespace RadioTranscriber.App.Pages;
@@ -35,9 +36,10 @@ public sealed partial class SettingsPage : Page
     {
         _settings = AppSettings.Load();
 
-        FolderBox.Text = _settings.RecordingsFolder;
+        FolderBox.Text = _settings.EffectiveRecordingsRoot;
         ModelFolderBox.Text = _settings.ModelFolder;
-        ProcessExistingCheck.IsChecked = _settings.ProcessExistingOnStart;
+        UseFailedFolderCheck.IsChecked = _settings.UseFailedFolder;
+        ShowFolderLayout();
 
         RetentionCombo.Items.Clear();
         foreach (var (label, _) in RetentionOptions) RetentionCombo.Items.Add(label);
@@ -50,6 +52,26 @@ public sealed partial class SettingsPage : Page
     }
 
     private void OnRefreshStorageClick(object sender, RoutedEventArgs e) => RefreshStorage();
+
+    /// <summary>
+    /// Spells out the four subfolders.
+    /// </summary>
+    /// <remarks>
+    /// Shown in full because the user has to point their SDR software at the
+    /// Live folder by hand. Telling them the root and leaving them to guess
+    /// the subfolder name is exactly the sort of thing that ends in an empty
+    /// Dashboard and a confused evening.
+    /// </remarks>
+    private void ShowFolderLayout()
+    {
+        var folders = new RecordingFolders(
+            string.IsNullOrWhiteSpace(FolderBox.Text) ? RecordingFolders.DefaultRoot : FolderBox.Text);
+
+        LiveFolderText.Text = $"Live         {folders.Live}      <- point your SDR software here";
+        TranscribedFolderText.Text = $"Transcribed  {folders.Transcribed}";
+        FailedFolderText.Text = $"Failed       {folders.Failed}";
+        DigestFolderText.Text = $"Daily Digest {folders.DailyDigest}";
+    }
 
     /// <summary>
     /// Shows where the disk is going.
@@ -67,17 +89,25 @@ public sealed partial class SettingsPage : Page
         var settings = AppSettings.Load();
         long total = 0;
 
-        // Waiting to be transcribed.
-        var (pendingCount, pendingBytes) = FolderUsage(settings.RecordingsFolder);
-        total += pendingBytes;
-        StorageRows.Items.Add(StorageRow("Watched folder", pendingCount, pendingBytes,
-            string.IsNullOrWhiteSpace(settings.RecordingsFolder) ? "not set" : settings.RecordingsFolder));
+        var folders = settings.Folders;
 
-        // Audio kept after transcription, which is what retention controls.
-        var usage = App.Repository.GetStorageUsage();
-        total += usage.BytesOnDisk;
-        StorageRows.Items.Add(StorageRow("Retained audio", usage.WithAudio, usage.BytesOnDisk,
-            usage.Expired > 0 ? $"{usage.Expired:N0} already removed by retention" : "nothing removed yet"));
+        // Waiting to be transcribed.
+        var (pendingCount, pendingBytes) = folders.PendingUsage();
+        total += pendingBytes;
+        StorageRows.Items.Add(StorageRow("Live (pending)", pendingCount, pendingBytes, folders.Live));
+
+        // Kept after transcription. This is what retention controls, and the
+        // only audio it is allowed to delete.
+        var (doneCount, doneBytes) = folders.TranscribedUsage();
+        total += doneBytes;
+        StorageRows.Items.Add(StorageRow("Transcribed", doneCount, doneBytes, "retention applies here"));
+
+        var (failedCount, failedBytes) = folders.FailedUsage();
+        if (failedCount > 0)
+        {
+            total += failedBytes;
+            StorageRows.Items.Add(StorageRow("Failed", failedCount, failedBytes, "could not be transcribed"));
+        }
 
         // Transcripts and search index.
         var dbBytes = App.Repository.GetDatabaseSizeBytes();
@@ -407,8 +437,8 @@ public sealed partial class SettingsPage : Page
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {
-        _settings.RecordingsFolder = FolderBox.Text;
-        _settings.ProcessExistingOnStart = ProcessExistingCheck.IsChecked == true;
+        _settings.RecordingsRoot = FolderBox.Text;
+        _settings.UseFailedFolder = UseFailedFolderCheck.IsChecked == true;
         _settings.ModelFolder = ModelFolderBox.Text;
 
         if (ModelCombo.SelectedIndex >= 0 && ModelCombo.SelectedIndex < _modelIds.Count)

@@ -12,13 +12,34 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using RadioTranscriber.Core.Data;
 using RadioTranscriber.Core.Models;
+using RadioTranscriber.Core.Recordings;
 
 namespace RadioTranscriber.App.Services;
 
 public sealed class AppSettings
 {
+    /// <summary>
+    /// Root holding Live, Transcribed, Failed and Daily Digest.
+    /// </summary>
+    [JsonPropertyName("recordingsRoot")]
+    public string RecordingsRoot { get; set; } = "";
+
+    /// <summary>
+    /// The pre-restructure single-folder setting, kept only so an existing
+    /// settings file still parses. Migrated to <see cref="RecordingsRoot"/> on
+    /// load and then ignored.
+    /// </summary>
     [JsonPropertyName("recordingsFolder")]
-    public string RecordingsFolder { get; set; } = "";
+    public string LegacyRecordingsFolder { get; set; } = "";
+
+    /// <summary>Move failures to Failed, rather than leaving them in Live.</summary>
+    [JsonPropertyName("useFailedFolder")]
+    public bool UseFailedFolder { get; set; } = true;
+
+    public string EffectiveRecordingsRoot =>
+        string.IsNullOrWhiteSpace(RecordingsRoot) ? RecordingFolders.DefaultRoot : RecordingsRoot;
+
+    public RecordingFolders Folders => new(EffectiveRecordingsRoot);
 
     /// <summary>Catalog id, or a full path to any ggml .bin file.</summary>
     [JsonPropertyName("modelId")]
@@ -78,7 +99,11 @@ public sealed class AppSettings
             {
                 var json = File.ReadAllText(SettingsPath);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
-                if (loaded is not null) return loaded;
+                if (loaded is not null)
+                {
+                    loaded.MigrateLegacyFolder();
+                    return loaded;
+                }
             }
         }
         catch (Exception ex) when (ex is JsonException or IOException)
@@ -87,6 +112,34 @@ public sealed class AppSettings
         }
 
         return new AppSettings();
+    }
+
+    /// <summary>
+    /// Moves an old single-folder setting to the new root.
+    /// </summary>
+    /// <remarks>
+    /// The old setting pointed at the folder the recorder wrote to, which is
+    /// now the Live subfolder. Its PARENT therefore becomes the root, so an
+    /// existing user's audio stays where it is rather than the app silently
+    /// starting to watch somewhere else.
+    ///
+    /// If the old path was already named "Live", its parent is exactly right.
+    /// Otherwise the old folder itself becomes the root and Live is created
+    /// inside it, which keeps everything under one place the user chose.
+    /// </remarks>
+    private void MigrateLegacyFolder()
+    {
+        if (!string.IsNullOrWhiteSpace(RecordingsRoot)) return;
+        if (string.IsNullOrWhiteSpace(LegacyRecordingsFolder)) return;
+
+        var old = LegacyRecordingsFolder.TrimEnd(Path.DirectorySeparatorChar);
+
+        RecordingsRoot = string.Equals(
+            Path.GetFileName(old), RecordingFolders.LiveName, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(old) ?? RecordingFolders.DefaultRoot
+            : old;
+
+        LegacyRecordingsFolder = "";
     }
 
     public void Save()

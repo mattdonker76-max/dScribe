@@ -114,7 +114,8 @@ public sealed class TranscriptionRepository(Database database)
             command.Parameters.AddWithValue("$transcribeSeconds", processed.ProcessingTime.TotalSeconds);
             command.Parameters.AddWithValue("$text", processed.Text);
             command.Parameters.AddWithValue("$rough", processed.Rough ? 1 : 0);
-            command.Parameters.AddWithValue("$audioPath", processed.Recording.Path);
+            // The path after any move out of Live, not where it was found.
+            command.Parameters.AddWithValue("$audioPath", processed.AudioPath);
             command.Parameters.AddWithValue("$processedAt", ToDb(DateTime.Now));
 
             id = Convert.ToInt64(command.ExecuteScalar());

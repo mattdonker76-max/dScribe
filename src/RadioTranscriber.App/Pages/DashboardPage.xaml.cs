@@ -42,9 +42,7 @@ public sealed partial class DashboardPage : Page
     {
         var settings = AppSettings.Load();
 
-        WatchFolderText.Text = string.IsNullOrWhiteSpace(settings.RecordingsFolder)
-            ? "No recordings folder set. Choose one on the Settings page."
-            : $"Watching  {settings.RecordingsFolder}";
+        WatchFolderText.Text = $"Watching  {settings.Folders.Live}";
 
         var totals = App.Repository.GetTotals();
 
@@ -118,34 +116,12 @@ public sealed partial class DashboardPage : Page
     /// Recordings sitting in the watched folder that have not been transcribed.
     /// </summary>
     /// <remarks>
-    /// Unlike the Python version, this app leaves files where the recorder put
-    /// them, so the folder is not itself the queue. Pending has to be computed
-    /// as "present on disk but not yet in the database", which also means the
-    /// figure survives restarts and reflects reality rather than bookkeeping.
+    /// Since the folder restructure this is simply a count of the Live folder:
+    /// audio moves to Transcribed once done, so anything still in Live is by
+    /// definition outstanding. No database comparison needed, and the number
+    /// cannot disagree with what the user sees in Explorer.
     /// </remarks>
-    private static int CountPending()
-    {
-        var settings = AppSettings.Load();
-        if (string.IsNullOrWhiteSpace(settings.RecordingsFolder)) return 0;
-        if (!Directory.Exists(settings.RecordingsFolder)) return 0;
-
-        try
-        {
-            var names = new DirectoryInfo(settings.RecordingsFolder)
-                .EnumerateFiles("*", SearchOption.TopDirectoryOnly)
-                .Where(f => f.Extension.Equals(".wav", StringComparison.OrdinalIgnoreCase)
-                            || f.Extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
-                .Select(f => f.Name);
-
-            return App.Repository.CountPending(names);
-        }
-        catch (IOException)
-        {
-            // Folder disappeared or is on a disconnected drive. Not worth an
-            // error banner on the dashboard.
-            return 0;
-        }
-    }
+    private static int CountPending() => AppSettings.Load().Folders.PendingUsage().Count;
 
     private void OnProblem(string message) => SetStatus(message, "AlertHighBrush");
 

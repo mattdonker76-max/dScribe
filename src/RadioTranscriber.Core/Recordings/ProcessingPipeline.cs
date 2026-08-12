@@ -22,13 +22,17 @@ namespace RadioTranscriber.Core.Recordings;
 /// <param name="AudioDuration">Length of the recording.</param>
 /// <param name="ProcessingTime">Decode plus preprocess plus transcribe.</param>
 /// <param name="Rough">The watchdog fired; treat the text as partial.</param>
+/// <param name="AudioPath">Where the audio ended up. Differs from the
+/// discovered path once the file has been moved out of Live, and is what must
+/// be stored so playback later finds it.</param>
 public sealed record ProcessedRecording(
     DiscoveredRecording Recording,
     string Text,
     IReadOnlyList<AlertMatch> Alerts,
     TimeSpan AudioDuration,
     TimeSpan ProcessingTime,
-    bool Rough)
+    bool Rough,
+    string AudioPath)
 {
     public AlertPriority HighestPriority => Alerts.Count > 0 ? Alerts[0].Priority : AlertPriority.None;
 
@@ -36,9 +40,20 @@ public sealed record ProcessedRecording(
     public bool IsEmpty => string.IsNullOrWhiteSpace(Text);
 }
 
+/// <param name="folders">When supplied, audio is moved out of Live once
+/// processed. Optional so the benchmark harness can run over a read-only
+/// archive without relocating anything.</param>
+/// <param name="useFailedFolder">Whether failures move to Failed, or stay in
+/// Live for the user to see and retry.</param>
+/// <param name="shouldTranscribe">Optional gate, used for per-talkgroup
+/// control. Returning false skips transcription entirely, which is the point:
+/// GPU time not spent on traffic the user does not care about.</param>
 public sealed class ProcessingPipeline(
     TranscriptionEngine engine,
-    AlertRules alertRules)
+    AlertRules alertRules,
+    RecordingFolders? folders = null,
+    bool useFailedFolder = true,
+    Func<RecordingMetadata, bool>? shouldTranscribe = null)
 {
     /// <summary>Raised for every recording processed, in order.</summary>
     public event Action<ProcessedRecording>? Processed;
@@ -68,6 +83,11 @@ public sealed class ProcessingPipeline(
             {
                 // One bad recording must not stop the watcher. A corrupt file
                 // mid-incident should cost us that clip, not the whole session.
+                //
+                // Moving it out of Live matters as much as reporting it: left
+                // in place, the periodic sweep would rediscover and re-fail it
+                // on every pass.
+                folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder);
                 Failed?.Invoke(recording, ex);
             }
         }
@@ -81,23 +101,42 @@ public sealed class ProcessingPipeline(
         var clock = Stopwatch.StartNew();
 
         var decoded = AudioPipeline.Decode(recording.Path);
-        var prepared = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(decoded.Samples));
 
-        var transcription = await engine.TranscribeAsync(prepared, decoded.DecodedDuration, ct);
+        // Per-talkgroup control. Skipped recordings are still moved out of
+        // Live and still recorded, with an empty transcript, so the call is
+        // not lost from the log -- only its audio goes untranscribed.
+        var wanted = shouldTranscribe?.Invoke(recording.Metadata) ?? true;
+
+        var text = "";
+        var rough = false;
+
+        if (wanted)
+        {
+            var prepared = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(decoded.Samples));
+            var transcription = await engine.TranscribeAsync(prepared, decoded.DecodedDuration, ct);
+            text = transcription.Text;
+            rough = transcription.Rough;
+        }
 
         clock.Stop();
 
         // Alerts are matched against the transcript only. Talkgroup names are
         // not searched: a talkgroup called "Fire Dispatch" would otherwise
         // trigger the "fire" keyword on every single call it carries.
-        var alerts = alertRules.Match(transcription.Text);
+        var alerts = alertRules.Match(text);
+
+        // Move before returning, so the caller stores where the audio actually
+        // is rather than where it used to be.
+        var finalPath = folders?.MoveOut(recording.Path, succeeded: true, useFailedFolder)
+                        ?? recording.Path;
 
         return new ProcessedRecording(
             Recording: recording,
-            Text: transcription.Text,
+            Text: text,
             Alerts: alerts,
             AudioDuration: decoded.DecodedDuration,
             ProcessingTime: clock.Elapsed,
-            Rough: transcription.Rough);
+            Rough: rough,
+            AudioPath: finalPath);
     }
 }
