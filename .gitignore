@@ -38,3 +38,6 @@ Radio-Data/
 
 # Built MSIX packages
 AppPackages/
+
+# Built distribution (contains the MSIX)
+dist/
