@@ -216,14 +216,17 @@
                     <TextBlock Text="Both of these ask for confirmation, and offer to export a backup first."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
 
-                    <CheckBox x:Name="DeleteAudioCheck" Content="Also delete the audio files" IsChecked="True" />
+                    <!-- Unchecked by default: a destructive option should never
+                         come pre-armed. Leaving it on cost 414 audio files during
+                         testing on 2026-08-12. -->
+                    <CheckBox x:Name="DeleteAudioCheck" Content="Also delete the audio files" />
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <Button Content="Clear traffic" Style="{StaticResource SubtleButtonStyle}" Click="OnClearTrafficClick" />
                         <Button Content="Full reset" Style="{StaticResource DangerButtonStyle}" Click="OnFullResetClick" />
                     </StackPanel>
 
-                    <TextBlock Text="Clear traffic removes transcripts and alerts, but keeps your talkgroup names, unit names, keywords and settings. Full reset returns the app to how it was on first run."
+                    <TextBlock Text="Clear traffic removes transcripts and alerts, but keeps your talkgroup names, unit names, keywords and settings. Full reset also removes talkgroup and unit names; your settings and radio codes are kept."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Name="ClearResultText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>

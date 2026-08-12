@@ -241,10 +241,15 @@ public sealed partial class SettingsPage
             return;
         }
 
+        // Read on the UI thread and pass the plain bool onwards. XAML controls
+        // have thread affinity, so reading IsChecked inside the Task.Run lambda
+        // below would throw before any work started.
+        var deleteAudio = DeleteAudioCheck.IsChecked == true;
+
         var confirmed = await ConfirmDestructiveAsync(
             "Clear traffic",
             $"This deletes {totals.Transcriptions:N0} transcriptions and {totals.Alerts:N0} alerts."
-            + (DeleteAudioCheck.IsChecked == true ? "\n\nThe audio files will be deleted too." : "\n\nThe audio files will be kept.")
+            + (deleteAudio ? "\n\nThe audio files will be deleted too." : "\n\nThe audio files will be kept.")
             + "\n\nYour talkgroup names, unit names, alert keywords and settings are NOT affected.",
             "Clear traffic");
 
@@ -252,7 +257,7 @@ public sealed partial class SettingsPage
 
         try
         {
-            var result = await Task.Run(() => App.Repository.ClearTraffic(DeleteAudioCheck.IsChecked == true));
+            var result = await Task.Run(() => App.Repository.ClearTraffic(deleteAudio));
 
             ClearResultText.Text =
                 $"Cleared {result.TranscriptionsDeleted:N0} transcriptions, {result.AlertsDeleted:N0} alerts"
@@ -272,20 +277,24 @@ public sealed partial class SettingsPage
     {
         var totals = App.Repository.GetTotals();
 
+        // See OnClearTrafficClick: read off the control before leaving the UI thread.
+        var deleteAudio = DeleteAudioCheck.IsChecked == true;
+
         var confirmed = await ConfirmDestructiveAsync(
             "Full reset",
-            $"This returns the app to how it was on first run.\n\n"
+            $"This clears all data.\n\n"
             + $"Deleted: {totals.Transcriptions:N0} transcriptions, {totals.Alerts:N0} alerts, "
             + $"{totals.Talkgroups:N0} talkgroups and every unit name you have assigned."
-            + (DeleteAudioCheck.IsChecked == true ? "\n\nThe audio files will be deleted too." : "")
-            + "\n\nYou will need to import your talkgroup spreadsheet again.",
+            + (deleteAudio ? "\n\nThe audio files will be deleted too." : "")
+            + "\n\nYour settings and radio codes are kept. You will need to import "
+            + "your talkgroup spreadsheet again.",
             "Reset everything");
 
         if (!confirmed) return;
 
         try
         {
-            var result = await Task.Run(() => App.Repository.ResetEverything(DeleteAudioCheck.IsChecked == true));
+            var result = await Task.Run(() => App.Repository.ResetEverything(deleteAudio));
 
             ClearResultText.Text =
                 $"Reset. Removed {result.TranscriptionsDeleted:N0} transcriptions and all talkgroup and unit names.";
