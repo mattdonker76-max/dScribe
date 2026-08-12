@@ -40,4 +40,36 @@
     <PackageReference Include="System.Text.Encoding.CodePages" Version="9.0.0" />
   </ItemGroup>
 
+  <!--
+    Strip non-Windows native libraries.
+
+    Whisper.net's runtime packages add their native binaries as None items with
+    a TargetPath. The Windows group is guarded by a TargetFramework condition,
+    but the Linux group is not, so every build carries
+    libggml-vulkan-whisper.so and friends: 56 MB of shared objects that can
+    never execute on Windows. In a signed MSIX that is also 56 MB to hash and
+    verify on every install.
+
+    This belongs here rather than in the app project: the Whisper packages are
+    referenced by Core, so the items exist in Core and merely flow onward. An
+    identical target in the app project matched nothing, because by then the
+    files are project output rather than None items.
+
+    (XML comments cannot contain a double hyphen, hence the prose style here.)
+  -->
+  <Target Name="StripNonWindowsNativeLibraries" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_NonWindowsNative
+        Include="@(None)"
+        Condition="$([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/linux-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/osx-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/android-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/ios-'))" />
+
+      <None Remove="@(_NonWindowsNative)" />
+    </ItemGroup>
+
+    <Message Importance="high" Text="Core: excluded @(_NonWindowsNative->Count()) non-Windows native libraries." />
+  </Target>
+
 </Project>

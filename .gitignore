@@ -35,3 +35,6 @@ live-test/
 # This sits inside the repo for convenience during development, so it must be
 # ignored explicitly or every recording would be committed.
 Radio-Data/
+
+# Built MSIX packages
+AppPackages/

@@ -70,7 +70,9 @@ public sealed partial class RadioCodesWindow : Window
               "This application deliberately ships no code data — code lists are licensed content, " +
               "so you supply your own. Press Reload after creating the file, or use the button below " +
               "to write a small starter file you can edit."
-            : $"No codes match “{SearchBox.Text}”.";
+            // Null-conditional for the same reason as the Search call above:
+            // Render runs during construction, before the control is assigned.
+            : $"No codes match “{SearchBox?.Text}”.";
 
         // The starter-file offer only makes sense when there is nothing at all.
         if (_book.IsEmpty && CodeItems.Items.Count == 0)

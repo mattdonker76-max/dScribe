@@ -14,7 +14,7 @@
     <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
 
     <RootNamespace>RadioTranscriber.App</RootNamespace>
-    <ApplicationIcon />
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -23,13 +23,52 @@
     <Platforms>x64</Platforms>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
 
-    <!-- Unpackaged for development so it runs with F5 and no MSIX install.
-         Phase 5 revisits this for packaging and signing. -->
-    <WindowsPackageType>None</WindowsPackageType>
-    <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- Version shown in the app and used for the package. Keep in step with
+         the Version in Package.appxmanifest, which MSIX requires as four
+         parts with the last always 0. -->
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
 
-    <!-- Native code is generated for XAML; this keeps startup quick in Debug. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
+  </PropertyGroup>
+
+  <!--
+    Debug builds stay unpackaged so the app can be launched straight from
+    bin\ without deploying a package first. Packaging is a Release concern.
+
+    This does mean packaged-only behaviour (StartupTask, package identity)
+    is not exercised in Debug, which is why the Release package must be
+    installed and tested rather than assumed.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <SelfContained>false</SelfContained>
+  </PropertyGroup>
+
+  <!--
+    Release is packaged and fully self-contained.
+
+    Both runtimes are bundled deliberately. Framework-dependent would mean the
+    customer needs the .NET 9 Desktop Runtime AND Windows App Runtime 2.3
+    installed first; a machine with neither shows an app that installs
+    successfully and then will not start, which is the single most common
+    support problem for a Windows desktop app. The cost is roughly 110 MB
+    against a model download that is already measured in gigabytes.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+
+    <!-- Signing happens as a separate step once Azure Trusted Signing has
+         issued a certificate. Building the package unsigned keeps the build
+         reproducible and avoids embedding credentials here. -->
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+    <AppxBundle>Never</AppxBundle>
   </PropertyGroup>
 
   <ItemGroup>
@@ -40,5 +79,47 @@
   <ItemGroup>
     <ProjectReference Include="..\RadioTranscriber.Core\RadioTranscriber.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tile and logo images referenced by the manifest. -->
+    <Content Include="Assets\**\*.png" />
+    <None Include="Assets\AppIcon.ico" />
+  </ItemGroup>
+
+  <!--
+    Strip non-Windows native libraries.
+
+    Whisper.net's runtime packages add their native binaries as None items with
+    a TargetPath. Its Windows group is guarded by a TargetFramework condition,
+    but the Linux group is not, so a Windows build silently carries
+    libggml-vulkan-whisper.so and friends: 56 MB of shared objects that can
+    never execute here. On a signed package that is also 56 MB to hash and
+    verify on every install.
+
+    Removed before AssignTargetPaths, which is where None items are turned into
+    copy instructions. Collect-then-remove rather than a conditional Remove,
+    because conditional Remove on item metadata batches unreliably; an earlier
+    attempt against ResolvedFileToPublish silently did nothing at all.
+
+    (XML comments cannot contain a double hyphen, hence the prose style here.)
+  -->
+  <Target Name="StripNonWindowsNativeLibraries" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <!-- Matched on Identity, the item's own path, rather than TargetPath:
+           TargetPath metadata is not yet populated at this point in the build,
+           which is why an earlier attempt matched nothing. The source path
+           always contains the platform folder, e.g. ...\linux-x64\lib*.so -->
+      <_NonWindowsNative
+        Include="@(None)"
+        Condition="$([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/linux-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/osx-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/android-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/ios-'))" />
+
+      <None Remove="@(_NonWindowsNative)" />
+    </ItemGroup>
+
+    <Message Importance="high" Text="Excluded @(_NonWindowsNative->Count()) non-Windows native libraries from the package." />
+  </Target>
 
 </Project>
