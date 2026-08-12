@@ -281,6 +281,107 @@ public sealed class TranscriptionRepository(Database database)
         return terms.Count == 0 ? null : string.Join(" ", terms);
     }
 
+    /// <param name="Calls">How much traffic it has carried, so the user can see
+    /// what disabling it would actually save.</param>
+    public sealed record TalkgroupSetting(
+        int TalkgroupId,
+        string Name,
+        string? Category,
+        bool TranscribeEnabled,
+        long Calls);
+
+    /// <summary>
+    /// Talkgroups heard on air, with their transcription setting.
+    /// </summary>
+    /// <remarks>
+    /// Only talkgroups that have actually carried traffic. Listing all 2,988
+    /// from an imported spreadsheet would be unusable, and the user cannot
+    /// sensibly decide about a talkgroup they have never received.
+    /// </remarks>
+    public List<TalkgroupSetting> GetTalkgroupSettings()
+    {
+        using var command = database.CreateCommand("""
+            SELECT t.talkgroup_id,
+                   COALESCE(g.name, 'TG ' || t.talkgroup_id),
+                   g.category,
+                   COALESCE(g.transcribe_enabled, 1),
+                   COUNT(*)
+            FROM transcriptions t
+            LEFT JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
+            WHERE t.talkgroup_id IS NOT NULL
+            GROUP BY t.talkgroup_id
+            ORDER BY COUNT(*) DESC;
+            """);
+
+        var results = new List<TalkgroupSetting>();
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            results.Add(new TalkgroupSetting(
+                TalkgroupId: reader.GetInt32(0),
+                Name: reader.GetString(1),
+                Category: reader.IsDBNull(2) ? null : reader.GetString(2),
+                TranscribeEnabled: reader.GetInt32(3) != 0,
+                Calls: reader.GetInt64(4)));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Turns transcription on or off for talkgroups.
+    /// </summary>
+    /// <remarks>
+    /// Inserts a talkgroups row when none exists. A talkgroup can be heard on
+    /// air without appearing in any imported spreadsheet, and the user must
+    /// still be able to switch it off.
+    /// </remarks>
+    public void SetTranscribeEnabled(IEnumerable<int> talkgroupIds, bool enabled)
+    {
+        using var transaction = database.BeginTransaction();
+
+        foreach (var id in talkgroupIds)
+        {
+            using var command = database.CreateCommand("""
+                INSERT INTO talkgroups (talkgroup_id, name, transcribe_enabled, updated_at)
+                VALUES ($id, $name, $enabled, $updated)
+                ON CONFLICT (talkgroup_id) DO UPDATE SET
+                    transcribe_enabled = excluded.transcribe_enabled,
+                    updated_at = excluded.updated_at;
+                """);
+
+            command.Transaction = transaction;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$name", $"TG {id}");
+            command.Parameters.AddWithValue("$enabled", enabled ? 1 : 0);
+            command.Parameters.AddWithValue("$updated", ToDb(DateTime.Now));
+            command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>
+    /// Talkgroups the user has switched off.
+    /// </summary>
+    /// <remarks>
+    /// Returns the disabled set rather than the enabled one, because the
+    /// default is enabled and the disabled list is almost always far shorter.
+    /// The caller caches this and tests membership per recording, so the check
+    /// costs nothing per call.
+    /// </remarks>
+    public HashSet<int> GetDisabledTalkgroups()
+    {
+        using var command = database.CreateCommand(
+            "SELECT talkgroup_id FROM talkgroups WHERE transcribe_enabled = 0;");
+
+        var disabled = new HashSet<int>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) disabled.Add(reader.GetInt32(0));
+        return disabled;
+    }
+
     /// <summary>Categories that actually appear in stored traffic.</summary>
     public List<string> GetUsedCategories()
     {

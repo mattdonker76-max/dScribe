@@ -65,6 +65,12 @@
                     </muxc:NavigationViewItem.Icon>
                 </muxc:NavigationViewItem>
 
+                <muxc:NavigationViewItem Content="Talkgroups" Tag="talkgroups">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8AF;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
                 <muxc:NavigationViewItem Content="Unit Logbook" Tag="logbook">
                     <muxc:NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE716;" />

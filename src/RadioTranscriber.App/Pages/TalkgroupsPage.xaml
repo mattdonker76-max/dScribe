@@ -1,0 +1,51 @@
+<Page
+    x:Class="RadioTranscriber.App.Pages.TalkgroupsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WindowBackgroundBrush}">
+
+    <Grid Padding="28,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="Talkgroups" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}" Margin="0,0,0,16">
+            <StackPanel Spacing="10">
+                <TextBlock Text="Turning a talkgroup off stops it being transcribed. Calls are still logged, so nothing disappears from the traffic record — only the GPU work is skipped."
+                           Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <ComboBox x:Name="CategoryFilter" Header="Category" Width="180"
+                              SelectionChanged="OnCategoryChanged" />
+                    <Button Content="Enable all shown" Style="{StaticResource SubtleButtonStyle}"
+                            VerticalAlignment="Bottom" Click="OnEnableAllClick" />
+                    <Button Content="Disable all shown" Style="{StaticResource SubtleButtonStyle}"
+                            VerticalAlignment="Bottom" Click="OnDisableAllClick" />
+                </StackPanel>
+
+                <TextBlock x:Name="RunningNoteText"
+                           Style="{StaticResource MetaTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="2" Style="{StaticResource PageScrollStyle}">
+            <StackPanel>
+                <TextBlock x:Name="EmptyText"
+                           Text="No talkgroups heard yet. They appear here once traffic has been received on them."
+                           Style="{StaticResource MetaTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed" />
+                <ItemsControl x:Name="TalkgroupItems" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>

@@ -29,8 +29,9 @@ benchmark-results/
 
 # Local sample audio copied in for testing
 samples/
-
-# Recordings now live outside the repo, under the configured root
-# (C:\RadioTranscriber by default). This entry remains only so an older
-# working copy does not suddenly start tracking leftover audio.
 live-test/
+
+# Working data: Live / Transcribed / Failed / Daily Digest.
+# This sits inside the repo for convenience during development, so it must be
+# ignored explicitly or every recording would be committed.
+Radio-Data/

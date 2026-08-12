@@ -51,11 +51,19 @@ public sealed class RecordingFolders
     public string DailyDigest => Path.Combine(Root, DigestName);
 
     /// <summary>
-    /// The default root. Sits alongside the SDR software's own folder rather
-    /// than buried in app data, because users need to point their recorder at
-    /// it and browse the audio themselves.
+    /// Where recordings live when the user has not chosen a location.
     /// </summary>
-    public static string DefaultRoot => @"C:\RadioTranscriber";
+    /// <remarks>
+    /// Under Documents rather than app data or the drive root. Users have to
+    /// point their SDR software at the Live folder by hand and will browse the
+    /// audio themselves, so it must be somewhere they can find and reach --
+    /// which rules out AppData. A path at the root of C: needs permissions a
+    /// standard user may not have, and writing there is poor manners for a
+    /// packaged application.
+    /// </remarks>
+    public static string DefaultRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        "Radio Transcriber");
 
     public void EnsureCreated()
     {

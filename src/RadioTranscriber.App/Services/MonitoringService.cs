@@ -101,7 +101,17 @@ public sealed class MonitoringService
         }
 
         var alertRules = await AlertRules.LoadAsync(settings.AlertsConfigPath);
-        var pipeline = new ProcessingPipeline(_engine, alertRules, folders, settings.UseFailedFolder);
+
+        // Read the disabled set once and test membership per recording, rather
+        // than querying the database for every call that arrives.
+        _disabledTalkgroups = App.Repository.GetDisabledTalkgroups();
+
+        var pipeline = new ProcessingPipeline(
+            _engine,
+            alertRules,
+            folders,
+            settings.UseFailedFolder,
+            shouldTranscribe: ShouldTranscribe);
 
         _cancellation = new CancellationTokenSource();
         _watcher = new RecordingWatcher(folders.Live, new RecordingWatcherOptions
@@ -152,6 +162,25 @@ public sealed class MonitoringService
         IsRunning = true;
         StateChanged?.Invoke();
     }
+
+    private HashSet<int> _disabledTalkgroups = [];
+
+    /// <summary>
+    /// Whether this recording should be transcribed at all.
+    /// </summary>
+    /// <remarks>
+    /// Skipped calls are still logged, with an empty transcript, so the traffic
+    /// record stays complete -- only the GPU work is avoided. Recordings with no
+    /// talkgroup (conventional channels) are always transcribed, since there is
+    /// nothing to switch them off by.
+    /// </remarks>
+    private bool ShouldTranscribe(RecordingMetadata metadata) =>
+        metadata.TalkgroupId is not { } id || !_disabledTalkgroups.Contains(id);
+
+    /// <summary>
+    /// Picks up talkgroup changes made while monitoring is running.
+    /// </summary>
+    public void RefreshTalkgroupFilter() => _disabledTalkgroups = App.Repository.GetDisabledTalkgroups();
 
     /// <summary>Last time retention cleanup ran, to avoid running it per clip.</summary>
     private DateTime _lastCleanup = DateTime.MinValue;
