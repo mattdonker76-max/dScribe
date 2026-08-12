@@ -180,6 +180,171 @@ public sealed class TranscriptionRepository(Database database)
     }
 
     /// <summary>
+    /// Everything the Transcripts page can filter by.
+    /// </summary>
+    /// <param name="To">Inclusive: the whole of that day is included.</param>
+    /// <param name="AlertsOnly">Only calls that raised at least one alert.</param>
+    public sealed record TranscriptionFilter(
+        DateTime? From = null,
+        DateTime? To = null,
+        int? TalkgroupId = null,
+        string? Category = null,
+        int? RadioId = null,
+        bool AlertsOnly = false,
+        string? SearchText = null);
+
+    /// <summary>
+    /// The Transcripts page query: every filter, composed.
+    /// </summary>
+    /// <remarks>
+    /// One method rather than a combinatorial pile of GetByX helpers. The
+    /// clauses are assembled into a list and joined, which keeps the SQL
+    /// readable and makes it impossible to reproduce the raw-string
+    /// concatenation bug that broke GetAlerts.
+    ///
+    /// Full-text search joins the FTS table only when there is something to
+    /// search for; otherwise the join would needlessly restrict results.
+    /// </remarks>
+    public List<StoredTranscription> Query(TranscriptionFilter filter, int limit = 200)
+    {
+        var clauses = new List<string>();
+        var ftsJoin = "";
+
+        var ftsQuery = BuildFtsQuery(filter.SearchText);
+        if (ftsQuery is not null)
+        {
+            ftsJoin = "JOIN transcription_search s ON s.rowid = t.id";
+            clauses.Add("transcription_search MATCH $query");
+        }
+
+        if (filter.From is not null) clauses.Add("t.recorded_at >= $from");
+        if (filter.To is not null) clauses.Add("t.recorded_at <= $to");
+        if (filter.TalkgroupId is not null) clauses.Add("t.talkgroup_id = $talkgroup");
+        if (filter.RadioId is not null) clauses.Add("t.radio_id = $radio");
+        if (filter.Category is not null) clauses.Add("g.category = $category");
+
+        // EXISTS rather than a join: a call with three alerts must appear once,
+        // not three times.
+        if (filter.AlertsOnly) clauses.Add("EXISTS (SELECT 1 FROM alerts a2 WHERE a2.transcription_id = t.id)");
+
+        var where = clauses.Count > 0 ? "WHERE " + string.Join(" AND ", clauses) : "";
+
+        var sql = $"""
+            SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
+                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   t.audio_path, t.audio_expired,
+                   (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
+                    ORDER BY CASE a.priority
+                        WHEN 'High' THEN 3 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 1 ELSE 0 END DESC
+                    LIMIT 1)
+            FROM transcriptions t
+            {ftsJoin}
+            LEFT JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
+            LEFT JOIN radios r     ON r.radio_id     = t.radio_id
+            {where}
+            ORDER BY t.recorded_at DESC
+            LIMIT $limit;
+            """;
+
+        using var command = database.CreateCommand(sql);
+
+        if (ftsQuery is not null) command.Parameters.AddWithValue("$query", ftsQuery);
+        if (filter.From is not null) command.Parameters.AddWithValue("$from", ToDb(filter.From.Value.Date));
+
+        // The "to" date is inclusive of the whole day. Without this, picking
+        // the same day for from and to would return nothing, which reads as a
+        // broken filter.
+        if (filter.To is not null) command.Parameters.AddWithValue("$to", ToDb(filter.To.Value.Date.AddDays(1).AddSeconds(-1)));
+
+        if (filter.TalkgroupId is not null) command.Parameters.AddWithValue("$talkgroup", filter.TalkgroupId.Value);
+        if (filter.RadioId is not null) command.Parameters.AddWithValue("$radio", filter.RadioId.Value);
+        if (filter.Category is not null) command.Parameters.AddWithValue("$category", filter.Category);
+        command.Parameters.AddWithValue("$limit", limit);
+
+        return ReadTranscriptions(command);
+    }
+
+    /// <summary>
+    /// Turns user text into an FTS5 phrase query, or null if nothing usable.
+    /// </summary>
+    private static string? BuildFtsQuery(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+
+        var terms = text
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(term => '"' + term.Replace("\"", "") + '"')
+            .Where(term => term.Length > 2)
+            .ToList();
+
+        return terms.Count == 0 ? null : string.Join(" ", terms);
+    }
+
+    /// <summary>Categories that actually appear in stored traffic.</summary>
+    public List<string> GetUsedCategories()
+    {
+        using var command = database.CreateCommand("""
+            SELECT DISTINCT g.category
+            FROM transcriptions t
+            JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
+            WHERE g.category IS NOT NULL
+            ORDER BY g.category;
+            """);
+
+        var results = new List<string>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) results.Add(reader.GetString(0));
+        return results;
+    }
+
+    /// <summary>
+    /// How many of these files have not been transcribed yet.
+    /// </summary>
+    /// <remarks>
+    /// The caller passes the filenames currently in the watched folder. We do
+    /// not enumerate the folder here because Core should not assume where
+    /// recordings live -- that is a user setting.
+    ///
+    /// One prepared statement reused per file: filename is UNIQUE, so each
+    /// check is an index seek, and the watched folder is a working queue
+    /// rather than an archive.
+    /// </remarks>
+    public int CountPending(IEnumerable<string> fileNames)
+    {
+        using var command = database.CreateCommand(
+            "SELECT 1 FROM transcriptions WHERE filename = $name LIMIT 1;");
+
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "$name";
+        command.Parameters.Add(parameter);
+
+        var pending = 0;
+        foreach (var name in fileNames)
+        {
+            parameter.Value = name;
+            if (command.ExecuteScalar() is null) pending++;
+        }
+
+        return pending;
+    }
+
+    /// <summary>Size of the database file, including its write-ahead log.</summary>
+    public long GetDatabaseSizeBytes()
+    {
+        long total = 0;
+
+        // The -wal and -shm companions can be substantial between checkpoints,
+        // so reporting only the .db file would understate real disk usage.
+        foreach (var suffix in new[] { "", "-wal", "-shm" })
+        {
+            var path = database.Path + suffix;
+            if (File.Exists(path)) total += new FileInfo(path).Length;
+        }
+
+        return total;
+    }
+
+    /// <summary>
     /// Full-text search across transcripts.
     /// </summary>
     /// <remarks>

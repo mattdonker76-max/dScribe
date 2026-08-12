@@ -15,7 +15,7 @@
             <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
         </StackPanel>
 
-        <ScrollViewer Grid.Row="1">
+        <ScrollViewer Grid.Row="1" Style="{StaticResource PageScrollStyle}">
             <StackPanel>
                 <TextBlock x:Name="EmptyText"
                            Text="No units heard yet."

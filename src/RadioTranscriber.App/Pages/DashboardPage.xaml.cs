@@ -52,12 +52,7 @@ public sealed partial class DashboardPage : Page
             ? "No traffic recorded yet"
             : $"Last heard {UiHelpers.RelativeTime(totals.Latest.Value)}";
 
-        StatCards.Items.Clear();
-        StatCards.Items.Add(CardFactory.StatCard("Calls", $"{totals.Transcriptions:N0}", "AccentBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Audio", UiHelpers.Duration(totals.AudioSeconds), "TextPrimaryBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Alerts", $"{totals.Alerts:N0}", "AlertHighBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "SuccessBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "WarningBrush"));
+        BuildStatCards(totals);
 
         FeedItems.Items.Clear();
         var recent = App.Repository.GetRecent(FeedLength);
@@ -93,12 +88,63 @@ public sealed partial class DashboardPage : Page
         SubtitleText.Text = $"Last heard {UiHelpers.RelativeTime(DateTime.Now)}";
 
         // Only the counts change per call, so rebuild just those.
+        BuildStatCards(totals);
+    }
+
+    /// <summary>
+    /// Builds the stat row. Pending leads, because it is the number that tells
+    /// you whether the app is keeping up right now.
+    /// </summary>
+    private void BuildStatCards(Core.Data.TranscriptionRepository.Totals totals)
+    {
         StatCards.Items.Clear();
+
+        var pending = CountPending();
+        StatCards.Items.Add(CardFactory.StatCard(
+            "Pending",
+            $"{pending:N0}",
+            // Amber once a backlog builds: zero pending is the healthy state,
+            // so it should not be shouting for attention.
+            pending > 0 ? "WarningBrush" : "TextDimBrush"));
+
         StatCards.Items.Add(CardFactory.StatCard("Calls", $"{totals.Transcriptions:N0}", "AccentBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Audio", UiHelpers.Duration(totals.AudioSeconds), "TextPrimaryBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Alerts", $"{totals.Alerts:N0}", "AlertHighBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "SuccessBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "WarningBrush"));
+    }
+
+    /// <summary>
+    /// Recordings sitting in the watched folder that have not been transcribed.
+    /// </summary>
+    /// <remarks>
+    /// Unlike the Python version, this app leaves files where the recorder put
+    /// them, so the folder is not itself the queue. Pending has to be computed
+    /// as "present on disk but not yet in the database", which also means the
+    /// figure survives restarts and reflects reality rather than bookkeeping.
+    /// </remarks>
+    private static int CountPending()
+    {
+        var settings = AppSettings.Load();
+        if (string.IsNullOrWhiteSpace(settings.RecordingsFolder)) return 0;
+        if (!Directory.Exists(settings.RecordingsFolder)) return 0;
+
+        try
+        {
+            var names = new DirectoryInfo(settings.RecordingsFolder)
+                .EnumerateFiles("*", SearchOption.TopDirectoryOnly)
+                .Where(f => f.Extension.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+                            || f.Extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
+                .Select(f => f.Name);
+
+            return App.Repository.CountPending(names);
+        }
+        catch (IOException)
+        {
+            // Folder disappeared or is on a disconnected drive. Not worth an
+            // error banner on the dashboard.
+            return 0;
+        }
     }
 
     private void OnProblem(string message) => SetStatus(message, "AlertHighBrush");

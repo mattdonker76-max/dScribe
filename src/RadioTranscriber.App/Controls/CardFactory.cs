@@ -163,13 +163,46 @@ public static class CardFactory
             textBlock.FontStyle = Windows.UI.Text.FontStyle.Italic;
         }
 
+        var inset = new StackPanel();
+        inset.Children.Add(textBlock);
+
+        // Gloss any radio codes mentioned. This is the half of the codes
+        // feature that earns its place: "Code 2" means nothing to someone
+        // reading back through traffic they did not hear live.
+        var gloss = CodeGloss(row.Text);
+        if (gloss is not null) inset.Children.Add(gloss);
+
         outer.Children.Add(new Border
         {
             Style = Style("InsetBorderStyle"),
-            Child = textBlock,
+            Child = inset,
         });
 
         return new Border { Style = Style("CardBorderStyle"), Child = outer };
+    }
+
+    /// <summary>
+    /// A small italic line explaining any radio codes found in the text.
+    /// </summary>
+    /// <remarks>
+    /// Returns null when there is nothing to say, so no empty element is added
+    /// to every card. Deliberately understated: it is an annotation on the
+    /// transcript, not a competing headline.
+    /// </remarks>
+    private static TextBlock? CodeGloss(string? text)
+    {
+        var codes = Services.RadioCodeService.Current.FindInText(text);
+        if (codes.Count == 0) return null;
+
+        return new TextBlock
+        {
+            Text = string.Join("   ", codes.Select(c => $"{c.Code} = {c.Meaning}")),
+            FontSize = 11,
+            FontStyle = Windows.UI.Text.FontStyle.Italic,
+            Foreground = Brush("TextDimBrush"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
     }
 
     /// <summary>
@@ -330,18 +363,24 @@ public static class CardFactory
 
             line.Children.Add(lineMeta);
 
+            var lineInset = new StackPanel();
+            lineInset.Children.Add(new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(item.Text) ? "(no speech detected)" : item.Text,
+                Style = Style("TranscriptTextStyle"),
+                Foreground = string.IsNullOrWhiteSpace(item.Text)
+                    ? Brush("TextDimBrush")
+                    : Brush("TextPrimaryBrush"),
+            });
+
+            var lineGloss = CodeGloss(item.Text);
+            if (lineGloss is not null) lineInset.Children.Add(lineGloss);
+
             line.Children.Add(new Border
             {
                 Style = Style("InsetBorderStyle"),
                 Margin = new Thickness(0, 3, 0, 0),
-                Child = new TextBlock
-                {
-                    Text = string.IsNullOrWhiteSpace(item.Text) ? "(no speech detected)" : item.Text,
-                    Style = Style("TranscriptTextStyle"),
-                    Foreground = string.IsNullOrWhiteSpace(item.Text)
-                        ? Brush("TextDimBrush")
-                        : Brush("TextPrimaryBrush"),
-                },
+                Child = lineInset,
             });
 
             body.Children.Add(line);

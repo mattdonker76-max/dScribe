@@ -46,7 +46,118 @@ public sealed partial class SettingsPage : Page
 
         await LoadModelsAsync();
         ShowGpu();
+        RefreshStorage();
     }
+
+    private void OnRefreshStorageClick(object sender, RoutedEventArgs e) => RefreshStorage();
+
+    /// <summary>
+    /// Shows where the disk is going.
+    /// </summary>
+    /// <remarks>
+    /// Carried over from the Python Settings panel, which reported per-folder
+    /// counts and sizes. Audio is almost all of it -- transcripts are text and
+    /// the database stays small -- so seeing the split is what makes the
+    /// retention setting meaningful rather than an abstract choice.
+    /// </remarks>
+    private void RefreshStorage()
+    {
+        StorageRows.Items.Clear();
+
+        var settings = AppSettings.Load();
+        long total = 0;
+
+        // Waiting to be transcribed.
+        var (pendingCount, pendingBytes) = FolderUsage(settings.RecordingsFolder);
+        total += pendingBytes;
+        StorageRows.Items.Add(StorageRow("Watched folder", pendingCount, pendingBytes,
+            string.IsNullOrWhiteSpace(settings.RecordingsFolder) ? "not set" : settings.RecordingsFolder));
+
+        // Audio kept after transcription, which is what retention controls.
+        var usage = App.Repository.GetStorageUsage();
+        total += usage.BytesOnDisk;
+        StorageRows.Items.Add(StorageRow("Retained audio", usage.WithAudio, usage.BytesOnDisk,
+            usage.Expired > 0 ? $"{usage.Expired:N0} already removed by retention" : "nothing removed yet"));
+
+        // Transcripts and search index.
+        var dbBytes = App.Repository.GetDatabaseSizeBytes();
+        total += dbBytes;
+        var totals = App.Repository.GetTotals();
+        StorageRows.Items.Add(StorageRow("Database", totals.Transcriptions, dbBytes, "transcripts, alerts and search index"));
+
+        // Models are the largest single item on disk and users are often
+        // surprised by them, so they are shown even though nothing here
+        // manages them.
+        var (modelCount, modelBytes) = FolderUsage(settings.EffectiveModelFolder, "*.bin");
+        total += modelBytes;
+        StorageRows.Items.Add(StorageRow("Models", modelCount, modelBytes, settings.EffectiveModelFolder));
+
+        StorageRows.Items.Add(StorageRow("Total", null, total, "", emphasise: true));
+    }
+
+    private static (int Count, long Bytes) FolderUsage(string? folder, string pattern = "*")
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return (0, 0);
+
+        try
+        {
+            var files = new DirectoryInfo(folder).EnumerateFiles(pattern, SearchOption.TopDirectoryOnly).ToList();
+            return (files.Count, files.Sum(f => f.Length));
+        }
+        catch (IOException)
+        {
+            return (0, 0);
+        }
+    }
+
+    private static Grid StorageRow(string label, long? count, long bytes, string detail, bool emphasise = false)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var name = new TextBlock
+        {
+            Text = label,
+            FontSize = 12,
+            FontWeight = emphasise ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                emphasise ? "TextPrimaryBrush" : "TextSecondaryBrush"],
+        };
+        Grid.SetColumn(name, 0);
+        grid.Children.Add(name);
+
+        var size = new TextBlock
+        {
+            Text = FormatBytes(bytes),
+            FontSize = 12,
+            FontWeight = emphasise ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextPrimaryBrush"],
+        };
+        Grid.SetColumn(size, 1);
+        grid.Children.Add(size);
+
+        var extra = count is null ? detail : $"{count:N0} files  ·  {detail}";
+        var note = new TextBlock
+        {
+            Text = extra,
+            Style = (Style)Application.Current.Resources["MetaTextStyle"],
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        Grid.SetColumn(note, 2);
+        grid.Children.Add(note);
+
+        return grid;
+    }
+
+    private static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => $"{bytes / (1024.0 * 1024 * 1024):N1} GB",
+        >= 1024L * 1024 => $"{bytes / (1024.0 * 1024):N0} MB",
+        >= 1024 => $"{bytes / 1024.0:N0} KB",
+        _ => $"{bytes} B",
+    };
 
     private async Task LoadModelsAsync()
     {

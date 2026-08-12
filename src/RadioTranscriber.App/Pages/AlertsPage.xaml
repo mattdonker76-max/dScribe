@@ -26,10 +26,14 @@
                         Style="{StaticResource SubtleButtonStyle}"
                         VerticalAlignment="Bottom"
                         Click="OnAcknowledgeAllClick" />
+                <Button Content="Export HTML"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        VerticalAlignment="Bottom"
+                        Click="OnExportClick" />
             </StackPanel>
         </Border>
 
-        <ScrollViewer Grid.Row="2">
+        <ScrollViewer Grid.Row="2" Style="{StaticResource PageScrollStyle}">
             <StackPanel>
                 <TextBlock x:Name="EmptyText"
                            Text="No alerts. Keywords are configured on the Settings page."

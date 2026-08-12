@@ -4,13 +4,23 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{StaticResource WindowBackgroundBrush}">
 
-    <ScrollViewer Padding="28,24">
+    <ScrollViewer Padding="28,24" Style="{StaticResource PageScrollStyle}">
         <StackPanel Spacing="20">
 
-            <StackPanel>
-                <TextBlock Text="Statistics" Style="{StaticResource PageTitleStyle}" />
-                <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
-            </StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="Statistics" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Export HTML"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        VerticalAlignment="Top"
+                        Click="OnExportClick" />
+            </Grid>
 
             <ItemsControl x:Name="StatCards">
                 <ItemsControl.ItemsPanel>

@@ -142,4 +142,28 @@ public sealed partial class AlertsPage : Page
         App.Repository.AcknowledgeAllAlerts();
         Load();
     }
+
+    /// <summary>
+    /// Exports the alert log, honouring the unacknowledged-only filter.
+    /// </summary>
+    private async void OnExportClick(object sender, RoutedEventArgs e)
+    {
+        var unreadOnly = UnreadOnlyToggle.IsOn;
+        var alerts = App.Repository.GetAlerts(2000, unreadOnly);
+
+        if (alerts.Count == 0)
+        {
+            SubtitleText.Text = "Nothing to export.";
+            return;
+        }
+
+        var subtitle = unreadOnly
+            ? $"{alerts.Count:N0} unacknowledged alerts"
+            : $"{alerts.Count:N0} alerts";
+
+        var html = Core.Export.HtmlReport.AlertLog(alerts, subtitle);
+
+        var path = await Services.ExportService.SaveHtmlAsync(html, "alert-log");
+        if (path is not null) Services.ExportService.Open(path);
+    }
 }

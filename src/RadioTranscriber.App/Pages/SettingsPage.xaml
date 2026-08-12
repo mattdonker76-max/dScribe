@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{StaticResource WindowBackgroundBrush}">
 
-    <ScrollViewer Padding="28,24">
+    <ScrollViewer Padding="28,24" Style="{StaticResource PageScrollStyle}">
         <StackPanel Spacing="18" MaxWidth="820" HorizontalAlignment="Left">
 
             <StackPanel>
@@ -89,6 +89,20 @@
                     <TextBlock Text="Transcripts are always kept. This controls how long the audio files themselves are retained."
                                Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                     <ComboBox x:Name="RetentionCombo" Width="260" />
+
+                    <Rectangle Style="{StaticResource SeparatorStyle}" />
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Disk usage" Style="{StaticResource SectionHeaderStyle}" />
+                        <Button Grid.Column="1" Content="Refresh" Style="{StaticResource SubtleButtonStyle}"
+                                Padding="10,3" FontSize="11" Click="OnRefreshStorageClick" />
+                    </Grid>
+
+                    <ItemsControl x:Name="StorageRows" />
                 </StackPanel>
             </Border>
 

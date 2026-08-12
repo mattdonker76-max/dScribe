@@ -123,6 +123,33 @@
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
     </Style>
 
+    <!-- ===== Scrolling ===== -->
+
+    <!--
+        Applied to every page's ScrollViewer.
+
+        Background="Transparent" is the part that matters. A WinUI element with
+        a null Background is NOT hit-testable, so pointer wheel events pass
+        straight through it and the ScrollViewer never sees them. The scrollbar
+        still works, because dragging it is a different input path, which is
+        exactly the symptom seen: the page scrolls by dragging but not by
+        wheel. "Transparent" looks identical and restores hit-testing.
+
+        The scroll modes are set explicitly rather than left to inherit, so a
+        future change to a parent container cannot silently disable them.
+
+        (Note for editors: XML comments cannot contain a double hyphen, which
+        is why the prose here avoids the dash style used elsewhere.)
+    -->
+    <Style x:Key="PageScrollStyle" TargetType="ScrollViewer">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="VerticalScrollMode" Value="Enabled" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="HorizontalScrollMode" Value="Disabled" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="IsTabStop" Value="False" />
+    </Style>
+
     <!-- ===== Misc ===== -->
 
     <!-- Coloured dot marking a talkgroup's category on a card. -->

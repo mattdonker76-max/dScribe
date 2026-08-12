@@ -16,36 +16,67 @@
             <TextBlock x:Name="SubtitleText" Style="{StaticResource PageSubtitleStyle}" />
         </StackPanel>
 
-        <!-- Search and filters -->
+        <!-- Filters, in two rows: text search on top, structured filters below. -->
         <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}" Margin="0,0,0,16">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <TextBox x:Name="SearchBox"
-                         Width="300"
-                         PlaceholderText="Search transcripts..."
-                         KeyDown="OnSearchKeyDown" />
+            <StackPanel Spacing="10">
 
-                <ComboBox x:Name="TalkgroupFilter"
-                          Width="220"
-                          PlaceholderText="All talkgroups"
-                          SelectionChanged="OnFilterChanged" />
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBox x:Name="SearchBox"
+                             Width="280"
+                             PlaceholderText="Search transcripts..."
+                             KeyDown="OnSearchKeyDown" />
 
-                <Button Content="Search"
-                        Style="{StaticResource PrimaryButtonStyle}"
-                        Click="OnSearchClick" />
+                    <Button Content="Search" Style="{StaticResource PrimaryButtonStyle}" Click="OnSearchClick" />
+                    <Button Content="Clear all" Style="{StaticResource SubtleButtonStyle}" Click="OnClearClick" />
 
-                <Button Content="Clear"
-                        Style="{StaticResource SubtleButtonStyle}"
-                        Click="OnClearClick" />
+                    <ToggleSwitch x:Name="ThreadToggle"
+                                  Header="Group into conversations"
+                                  OnContent="On" OffContent="Off"
+                                  IsOn="True"
+                                  Toggled="OnFilterChanged" />
 
-                <ToggleSwitch x:Name="ThreadToggle"
-                              Header="Group into conversations"
-                              OnContent="On" OffContent="Off"
-                              IsOn="True"
-                              Toggled="OnThreadToggled" />
+                    <ToggleSwitch x:Name="AlertsOnlyToggle"
+                                  Header="Alerts only"
+                                  OnContent="Yes" OffContent="No"
+                                  Toggled="OnFilterChanged" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <CalendarDatePicker x:Name="FromDate"
+                                        Header="From"
+                                        Width="170"
+                                        DateChanged="OnDateChanged" />
+
+                    <CalendarDatePicker x:Name="ToDate"
+                                        Header="To"
+                                        Width="170"
+                                        DateChanged="OnDateChanged" />
+
+                    <ComboBox x:Name="TalkgroupFilter"
+                              Header="Talkgroup"
+                              Width="220"
+                              SelectionChanged="OnFilterChanged" />
+
+                    <ComboBox x:Name="CategoryFilter"
+                              Header="Category"
+                              Width="150"
+                              SelectionChanged="OnFilterChanged" />
+
+                    <ComboBox x:Name="UnitFilter"
+                              Header="Unit"
+                              Width="200"
+                              SelectionChanged="OnFilterChanged" />
+
+                    <Button Content="Export HTML"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            Click="OnExportClick" />
+                </StackPanel>
+
             </StackPanel>
         </Border>
 
-        <ScrollViewer Grid.Row="2">
+        <ScrollViewer Grid.Row="2" Style="{StaticResource PageScrollStyle}">
             <StackPanel>
                 <TextBlock x:Name="EmptyText"
                            Style="{StaticResource MetaTextStyle}"

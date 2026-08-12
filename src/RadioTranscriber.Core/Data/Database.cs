@@ -22,7 +22,7 @@ public sealed class Database : IDisposable
     /// decide what to apply, so an existing user's database is upgraded in
     /// place rather than recreated -- their history is the valuable part.
     /// </summary>
-    private const int CurrentSchemaVersion = 1;
+    private const int CurrentSchemaVersion = 2;
 
     private readonly SqliteConnection _connection;
 
@@ -100,11 +100,23 @@ public sealed class Database : IDisposable
         if (version == 0)
         {
             CreateInitialSchema();
-            Execute("DELETE FROM schema_info;");
-            Execute($"INSERT INTO schema_info (version) VALUES ({CurrentSchemaVersion});");
+            version = CurrentSchemaVersion;
         }
 
-        // Future migrations go here as: if (version < 2) { ...; version = 2; }
+        if (version < 2)
+        {
+            // The Python app wrote radio_id = 0 to mean "no source radio".
+            // Imported literally, that becomes a phantom "Unit 0" in the
+            // logbook credited with every unattributed call, and inflates the
+            // count of distinct radios heard. The importer no longer does this;
+            // this repairs databases created before that fix.
+            Execute("UPDATE transcriptions SET radio_id = NULL WHERE radio_id = 0;");
+            Execute("DELETE FROM radios WHERE radio_id = 0;");
+            version = 2;
+        }
+
+        Execute("DELETE FROM schema_info;");
+        Execute($"INSERT INTO schema_info (version) VALUES ({version});");
     }
 
     private void CreateInitialSchema()

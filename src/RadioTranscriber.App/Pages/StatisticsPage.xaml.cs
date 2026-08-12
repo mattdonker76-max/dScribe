@@ -44,6 +44,34 @@ public sealed partial class StatisticsPage : Page
         BuildHourBars();
     }
 
+    /// <summary>
+    /// Exports the same figures shown on this page.
+    /// </summary>
+    private async void OnExportClick(object sender, RoutedEventArgs e)
+    {
+        var totals = App.Repository.GetTotals();
+
+        if (totals.Transcriptions == 0)
+        {
+            SubtitleText.Text = "Nothing to export yet.";
+            return;
+        }
+
+        var subtitle = totals.Earliest is null
+            ? ""
+            : $"{totals.Earliest:d MMM yyyy} to {totals.Latest:d MMM yyyy}";
+
+        var html = Core.Export.HtmlReport.Statistics(
+            totals,
+            App.Repository.GetBusiestTalkgroups(20),
+            App.Repository.GetCategoryBreakdown(),
+            App.Repository.GetHourlyDistribution(),
+            subtitle);
+
+        var path = await Services.ExportService.SaveHtmlAsync(html, "statistics");
+        if (path is not null) Services.ExportService.Open(path);
+    }
+
     private void BuildTalkgroupBars()
     {
         TalkgroupBars.Items.Clear();

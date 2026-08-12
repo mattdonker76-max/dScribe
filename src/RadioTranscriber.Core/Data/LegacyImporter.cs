@@ -119,7 +119,12 @@ public sealed class LegacyImporter(Database database)
                 command.Parameters.AddWithValue("$recordedAt", recordedAt.Value.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture));
                 command.Parameters.AddWithValue("$system", (object?)record.System ?? DBNull.Value);
                 command.Parameters.AddWithValue("$talkgroup", (object?)record.TalkgroupId ?? DBNull.Value);
-                command.Parameters.AddWithValue("$radio", (object?)record.RadioId ?? DBNull.Value);
+                // The Python version writes 0 for "no source radio" rather than
+            // omitting the field, so 0 must be mapped back to null. Taken
+            // literally it becomes a phantom "Unit 0" in the logbook, credited
+            // with every call that had no identified source.
+            var radioId = record.RadioId is null or 0 ? (object)DBNull.Value : record.RadioId.Value;
+            command.Parameters.AddWithValue("$radio", radioId);
                 command.Parameters.AddWithValue("$audioSeconds", record.AudioDuration);
                 command.Parameters.AddWithValue("$transcribeSeconds", record.TranscribeTime);
                 command.Parameters.AddWithValue("$text", record.Text ?? "");

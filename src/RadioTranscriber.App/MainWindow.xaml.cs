@@ -94,6 +94,37 @@ public sealed partial class MainWindow : Window
         ContentFrame.Navigate(pageType, null, new EntranceNavigationTransitionInfo());
     }
 
+    private RadioCodesWindow? _codesWindow;
+
+    /// <summary>
+    /// Opens the Radio Codes window, or brings the existing one forward.
+    /// </summary>
+    /// <remarks>
+    /// Tracking the instance matters: without it, clicking the button five
+    /// times would leave five identical windows open. The reference is cleared
+    /// on close so the next click opens a fresh one.
+    /// </remarks>
+    private void OnRadioCodesClick(object sender, RoutedEventArgs e)
+    {
+        if (_codesWindow is not null)
+        {
+            _codesWindow.Activate();
+            return;
+        }
+
+        _codesWindow = new RadioCodesWindow();
+        _codesWindow.Closed += (_, _) =>
+        {
+            _codesWindow = null;
+
+            // The user may have edited and reloaded codes while it was open,
+            // so refresh the cache the transcript cards annotate from.
+            Services.RadioCodeService.Reload();
+        };
+
+        _codesWindow.Activate();
+    }
+
     /// <summary>
     /// Lets pages report what they are doing in the shared status bar.
     /// </summary>
