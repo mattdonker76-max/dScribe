@@ -37,9 +37,15 @@ public sealed class AppSettings
     [JsonPropertyName("useFailedFolder")]
     public bool UseFailedFolder { get; set; } = true;
 
+    // Computed properties are all ignored: they are derived from the stored
+    // values, must never be written to the file, and an accidental name
+    // collision with a stored property is a hard startup failure.
+
+    [JsonIgnore]
     public string EffectiveRecordingsRoot =>
         string.IsNullOrWhiteSpace(RecordingsRoot) ? RecordingFolders.DefaultRoot : RecordingsRoot;
 
+    [JsonIgnore]
     public RecordingFolders Folders => new(EffectiveRecordingsRoot);
 
     /// <summary>Catalog id, or a full path to any ggml .bin file.</summary>
@@ -59,6 +65,7 @@ public sealed class AppSettings
     public string ModelFolder { get; set; } = "";
 
     /// <summary>The model folder to actually use.</summary>
+    [JsonIgnore]
     public string EffectiveModelFolder =>
         string.IsNullOrWhiteSpace(ModelFolder) ? ModelManager.DefaultModelFolder : ModelFolder;
 
@@ -107,6 +114,14 @@ public sealed class AppSettings
     /// <summary>
     /// Parsed digest time, defaulting to 06:00 if the text is unusable.
     /// </summary>
+    /// <remarks>
+    /// JsonIgnore is required, not tidiness. Without it this property serialises
+    /// as "DailyDigestTime", which collides case-insensitively with the
+    /// "dailyDigestTime" of the backing text property, and System.Text.Json
+    /// throws on the very first Load -- which is exactly how it crashed the app
+    /// on startup.
+    /// </remarks>
+    [JsonIgnore]
     public TimeSpan DailyDigestTime =>
         TimeSpan.TryParse(DailyDigestTimeText, CultureInfo.InvariantCulture, out var parsed)
             ? parsed
@@ -127,6 +142,7 @@ public sealed class AppSettings
     public static string SettingsPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath)!, "settings.json");
 
+    [JsonIgnore]
     public string AlertsConfigPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath)!, "alerts_config.json");
 
@@ -158,9 +174,16 @@ public sealed class AppSettings
                 }
             }
         }
-        catch (Exception ex) when (ex is JsonException or IOException)
+        catch (Exception)
         {
-            // Fall through to defaults.
+            // Deliberately catches everything. This method is documented as
+            // never throwing, and it is called during startup before any window
+            // exists -- anything escaping here takes the whole app down with no
+            // UI to explain why, which is precisely what a JSON property-name
+            // collision did.
+            //
+            // Falling back to defaults is always safe: the file is re-read on
+            // every Load, so a user who fixes it does not have to restart.
         }
 
         return new AppSettings();
