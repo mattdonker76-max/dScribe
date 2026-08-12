@@ -68,16 +68,41 @@ public partial class App : Application
         };
     }
 
+    /// <summary>
+    /// Begins monitoring at launch when the user has asked for it.
+    /// </summary>
+    /// <remarks>
+    /// Fire-and-forget on purpose: loading the model takes several seconds and
+    /// blocking startup on it would leave the window unresponsive before the
+    /// user has seen anything. Failures surface through the service's Problem
+    /// event, which the Dashboard shows in the status bar.
+    /// </remarks>
+    private static void StartMonitoringIfConfigured()
+    {
+        if (!Services.AppSettings.Load().AutoStartMonitoring) return;
+        if (Main is null) return;
+
+        var dispatcher = Main.DispatcherQueue;
+        _ = Services.MonitoringService.Instance.StartAsync(dispatcher);
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Database = Database.Open();
         Repository = new TranscriptionRepository(Database);
+
+        // Must happen before any notification is shown.
+        Services.NotificationService.Register();
 
         Main = new MainWindow();
         _window = Main;
 
         _window.Closed += (_, _) =>
         {
+            // Remove the tray icon first; a leftover icon that does nothing
+            // until the user hovers over it is a common and irritating bug.
+            Main?.DisposeTray();
+
             // Stop transcribing before closing the database, or an in-flight
             // save would fail on a disposed connection.
             Services.MonitoringService.Instance.Stop();
@@ -85,5 +110,7 @@ public partial class App : Application
         };
 
         _window.Activate();
+
+        StartMonitoringIfConfigured();
     }
 }

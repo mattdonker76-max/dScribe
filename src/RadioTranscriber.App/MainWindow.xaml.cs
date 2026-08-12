@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using RadioTranscriber.App.Pages;
+using RadioTranscriber.App.Services;
 using RadioTranscriber.Core;
 
 namespace RadioTranscriber.App;
@@ -53,7 +54,111 @@ public sealed partial class MainWindow : Window
         };
 
         ContentFrame.Navigate(typeof(DashboardPage));
+
+        SetUpTray();
     }
+
+    private TrayIcon? _tray;
+
+    /// <summary>True once Exit was chosen, so closing really closes.</summary>
+    private bool _reallyExiting;
+
+    /// <summary>
+    /// Creates the tray icon and redirects the close button to it.
+    /// </summary>
+    /// <remarks>
+    /// A monitoring tool that runs for hours should not occupy a taskbar slot,
+    /// and closing the window must not silently stop transcription -- which is
+    /// the failure mode that left 72 recordings unprocessed during testing.
+    /// </remarks>
+    private void SetUpTray()
+    {
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+        _tray = new TrayIcon(handle);
+        _tray.Show("Radio Transcriber");
+
+        _tray.OpenRequested += () => DispatcherQueue.TryEnqueue(RestoreFromTray);
+
+        _tray.MonitoringRequested += start => DispatcherQueue.TryEnqueue(async () =>
+        {
+            if (start) await MonitoringService.Instance.StartAsync(DispatcherQueue);
+            else MonitoringService.Instance.Stop();
+            UpdateTrayTooltip();
+        });
+
+        _tray.ExitRequested += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            _reallyExiting = true;
+            Close();
+        });
+
+        AppWindow.Closing += (_, e) =>
+        {
+            if (_reallyExiting) return;
+            if (!AppSettings.Load().MinimizeToTray) return;
+
+            // Cancel the close and hide instead. Monitoring keeps running,
+            // which is the whole point.
+            e.Cancel = true;
+            AppWindow.Hide();
+            UpdateTrayTooltip();
+        };
+
+        MonitoringService.Instance.StateChanged += () =>
+            DispatcherQueue.TryEnqueue(UpdateTrayTooltip);
+
+        UpdateTrayTooltip();
+    }
+
+    public void RestoreFromTray()
+    {
+        AppWindow.Show();
+        Activate();
+    }
+
+    /// <summary>
+    /// Navigates by tag, so a notification click can land on the right page.
+    /// </summary>
+    public void NavigateTo(string tag)
+    {
+        foreach (var item in Nav.MenuItems.OfType<NavigationViewItem>())
+        {
+            if (item.Tag as string != tag) continue;
+
+            // Setting the selection raises SelectionChanged, which performs the
+            // navigation and keeps the sidebar highlight in step.
+            Nav.SelectedItem = item;
+            return;
+        }
+    }
+
+    /// <summary>
+    /// Puts the state and any unacknowledged alerts in the tray tooltip.
+    /// </summary>
+    private void UpdateTrayTooltip()
+    {
+        if (_tray is null) return;
+
+        var state = MonitoringService.Instance.IsRunning ? "Monitoring" : "Idle";
+
+        var unacknowledged = 0;
+        try
+        {
+            unacknowledged = App.Repository.GetAlerts(500, unacknowledgedOnly: true).Count;
+        }
+        catch (Exception)
+        {
+            // The database may be closing during shutdown. The tooltip is not
+            // worth failing over.
+        }
+
+        _tray.UpdateTooltip(unacknowledged > 0
+            ? $"Radio Transcriber - {state} - {unacknowledged} unacknowledged alert(s)"
+            : $"Radio Transcriber - {state}");
+    }
+
+    public void DisposeTray() => _tray?.Dispose();
 
     /// <summary>
     /// Puts the GPU in the status bar.

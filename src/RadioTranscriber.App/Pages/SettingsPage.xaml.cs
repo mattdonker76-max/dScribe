@@ -41,6 +41,16 @@ public sealed partial class SettingsPage : Page
         UseFailedFolderCheck.IsChecked = _settings.UseFailedFolder;
         ShowFolderLayout();
 
+        MinimizeToTrayCheck.IsChecked = _settings.MinimizeToTray;
+        AutoStartMonitoringCheck.IsChecked = _settings.AutoStartMonitoring;
+        AlertSoundCheck.IsChecked = _settings.AlertSoundEnabled;
+        AlertNotificationCheck.IsChecked = _settings.AlertNotificationsEnabled;
+
+        // Read from the registry rather than the settings file: the user may
+        // have removed the entry through Windows' own Startup Apps screen, and
+        // the checkbox must reflect reality rather than what we last wrote.
+        StartWithWindowsCheck.IsChecked = StartupRegistration.IsEnabled();
+
         RetentionCombo.Items.Clear();
         foreach (var (label, _) in RetentionOptions) RetentionCombo.Items.Add(label);
         RetentionCombo.SelectedIndex = Math.Max(0,
@@ -439,6 +449,23 @@ public sealed partial class SettingsPage : Page
     {
         _settings.RecordingsRoot = FolderBox.Text;
         _settings.UseFailedFolder = UseFailedFolderCheck.IsChecked == true;
+        _settings.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
+        _settings.AutoStartMonitoring = AutoStartMonitoringCheck.IsChecked == true;
+        _settings.AlertSoundEnabled = AlertSoundCheck.IsChecked == true;
+        _settings.AlertNotificationsEnabled = AlertNotificationCheck.IsChecked == true;
+
+        // The registry entry is not part of the settings file, so it is applied
+        // separately. A failure here is reported rather than swallowed: the
+        // checkbox would otherwise claim something untrue.
+        var wantStartup = StartWithWindowsCheck.IsChecked == true;
+        if (wantStartup != StartupRegistration.IsEnabled() && !StartupRegistration.Set(wantStartup))
+        {
+            SaveResultText.Text = "Saved, but could not change the Windows startup entry.";
+            SaveResultText.Foreground =
+                (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["WarningBrush"];
+            _settings.Save();
+            return;
+        }
         _settings.ModelFolder = ModelFolderBox.Text;
 
         if (ModelCombo.SelectedIndex >= 0 && ModelCombo.SelectedIndex < _modelIds.Count)

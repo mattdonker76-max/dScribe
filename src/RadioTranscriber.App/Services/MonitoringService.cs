@@ -143,9 +143,15 @@ public sealed class MonitoringService
             // A high-priority keyword is the reason someone runs this app while
             // doing something else, so it makes a noise. Medium and low do not
             // -- an alert that fires constantly stops being an alert.
-            if (settings.AlertSoundEnabled && result.HighestPriority == AlertPriority.High)
+            if (result.HighestPriority == AlertPriority.High)
             {
-                AudioPlayer.PlayAlertSound();
+                if (settings.AlertSoundEnabled) AudioPlayer.PlayAlertSound();
+
+                // Toasts must be raised on the UI thread.
+                if (settings.AlertNotificationsEnabled)
+                {
+                    dispatcher.TryEnqueue(() => NotificationService.ShowAlert(result));
+                }
             }
 
             // Events arrive on a background thread. Anything touching the UI

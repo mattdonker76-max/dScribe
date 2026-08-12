@@ -92,6 +92,29 @@
                 </StackPanel>
             </Border>
 
+            <!-- Behaviour -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Running and alerts" Style="{StaticResource SectionHeaderStyle}" />
+
+                    <CheckBox x:Name="MinimizeToTrayCheck"
+                              Content="Closing the window keeps it running in the notification area" />
+                    <CheckBox x:Name="AutoStartMonitoringCheck"
+                              Content="Start monitoring automatically when the app opens" />
+                    <CheckBox x:Name="StartWithWindowsCheck"
+                              Content="Start Radio Transcriber when I sign in to Windows" />
+
+                    <Rectangle Style="{StaticResource SeparatorStyle}" />
+
+                    <CheckBox x:Name="AlertSoundCheck"
+                              Content="Play a sound for high-priority alerts" />
+                    <CheckBox x:Name="AlertNotificationCheck"
+                              Content="Show a notification for high-priority alerts" />
+                    <TextBlock Text="Only high-priority keywords trigger these. Medium and low fire often enough on real traffic that alerting on them would train you to ignore them."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- Storage -->
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">

@@ -72,6 +72,26 @@ public sealed class AppSettings
     [JsonPropertyName("alertSoundEnabled")]
     public bool AlertSoundEnabled { get; set; } = true;
 
+    /// <summary>Show a Windows toast for high-priority alerts.</summary>
+    [JsonPropertyName("alertNotificationsEnabled")]
+    public bool AlertNotificationsEnabled { get; set; } = true;
+
+    /// <summary>Closing the window hides it to the tray instead of exiting.</summary>
+    [JsonPropertyName("minimizeToTray")]
+    public bool MinimizeToTray { get; set; } = true;
+
+    /// <summary>
+    /// Begin monitoring as soon as the app launches.
+    /// </summary>
+    /// <remarks>
+    /// Off by default. A first run should not start loading a multi-gigabyte
+    /// model and transcribing before the user has chosen a folder or a model.
+    /// Anyone running this continuously will turn it on, and it pairs with
+    /// "start with Windows" so a reboot does not silently stop transcription.
+    /// </remarks>
+    [JsonPropertyName("autoStartMonitoring")]
+    public bool AutoStartMonitoring { get; set; }
+
     public static string SettingsPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath)!, "settings.json");
 
