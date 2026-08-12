@@ -36,6 +36,12 @@
                 <Button Content="Clear"
                         Style="{StaticResource SubtleButtonStyle}"
                         Click="OnClearClick" />
+
+                <ToggleSwitch x:Name="ThreadToggle"
+                              Header="Group into conversations"
+                              OnContent="On" OffContent="Off"
+                              IsOn="True"
+                              Toggled="OnThreadToggled" />
             </StackPanel>
         </Border>
 

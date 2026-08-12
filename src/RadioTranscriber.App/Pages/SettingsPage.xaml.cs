@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using RadioTranscriber.App.Services;
@@ -36,6 +36,7 @@ public sealed partial class SettingsPage : Page
         _settings = AppSettings.Load();
 
         FolderBox.Text = _settings.RecordingsFolder;
+        ModelFolderBox.Text = _settings.ModelFolder;
         ProcessExistingCheck.IsChecked = _settings.ProcessExistingOnStart;
 
         RetentionCombo.Items.Clear();
@@ -49,10 +50,10 @@ public sealed partial class SettingsPage : Page
 
     private async Task LoadModelsAsync()
     {
-        var catalog = await ModelCatalog.LoadAsync(
-            Path.Combine(ModelManager.DefaultModelFolder, "models.json"));
+        var modelFolder = _settings.EffectiveModelFolder;
 
-        var manager = new ModelManager(catalog, new ModelDownloader(new HttpClient()), ModelManager.DefaultModelFolder);
+        var catalog = await ModelCatalog.LoadAsync(Path.Combine(modelFolder, "models.json"));
+        var manager = new ModelManager(catalog, new ModelDownloader(new HttpClient()), modelFolder);
         var installed = manager.ListInstalled()
             .Select(i => Path.GetFileName(i.Path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -70,11 +71,105 @@ public sealed partial class SettingsPage : Page
             _modelIds.Add(model.Id);
         }
 
+        _catalog = catalog;
+        _installedFiles = installed;
+
         var index = _modelIds.IndexOf(_settings.ModelId);
         ModelCombo.SelectedIndex = index >= 0 ? index : 0;
 
-        var recommended = catalog.Recommended;
-        ModelHelpText.Text = recommended is null ? "" : recommended.Summary;
+        UpdateModelDetail();
+    }
+
+    private ModelCatalog? _catalog;
+    private HashSet<string> _installedFiles = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Shows the selected model's description, and offers to download it when
+    /// it is not installed.
+    /// </summary>
+    private void UpdateModelDetail()
+    {
+        var selected = SelectedModel();
+        if (selected is null) return;
+
+        ModelHelpText.Text = selected.Summary;
+
+        var installed = _installedFiles.Contains(selected.FileName);
+
+        DownloadButton.Visibility = installed ? Visibility.Collapsed : Visibility.Visible;
+        DownloadButton.Content = $"Download ({selected.SizeDisplay})";
+    }
+
+    private ModelInfo? SelectedModel()
+    {
+        if (_catalog is null) return null;
+        if (ModelCombo.SelectedIndex < 0 || ModelCombo.SelectedIndex >= _modelIds.Count) return null;
+        return _catalog.FindById(_modelIds[ModelCombo.SelectedIndex]);
+    }
+
+    private void OnModelSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded) return;
+        UpdateModelDetail();
+    }
+
+    /// <summary>
+    /// Downloads the selected model, showing progress.
+    /// </summary>
+    /// <remarks>
+    /// The download itself lives in Core and is shared with the console tool.
+    /// This only supplies an IProgress implementation that drives a progress
+    /// bar instead of printing a line -- which is exactly the seam the model
+    /// service was designed around.
+    /// </remarks>
+    private async void OnDownloadModelClick(object sender, RoutedEventArgs e)
+    {
+        var model = SelectedModel();
+        if (model is null || _catalog is null) return;
+
+        DownloadButton.IsEnabled = false;
+        DownloadProgress.Visibility = Visibility.Visible;
+        DownloadStatusText.Visibility = Visibility.Visible;
+        DownloadProgress.Value = 0;
+
+        var progress = new Progress<DownloadProgress>(p =>
+        {
+            DownloadProgress.Value = p.Percent ?? 0;
+
+            var received = p.BytesReceived / (1024.0 * 1024);
+            var speed = p.BytesPerSecond / (1024.0 * 1024);
+            var eta = p.EstimatedRemaining is { } remaining ? $"  -  {remaining:mm\\:ss} remaining" : "";
+
+            DownloadStatusText.Text = $"{received:F0} MB  -  {speed:F1} MB/s{eta}";
+        });
+
+        try
+        {
+            var manager = new ModelManager(_catalog, new ModelDownloader(new HttpClient
+            {
+                // Multi-gigabyte downloads exceed the default 100-second timeout.
+                Timeout = Timeout.InfiniteTimeSpan,
+            }), _settings.EffectiveModelFolder);
+
+            await manager.ResolveAsync(model.Id, autoDownload: true, progress);
+
+            DownloadStatusText.Text = "Downloaded and verified.";
+            DownloadStatusText.Foreground =
+                (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SuccessBrush"];
+
+            await LoadModelsAsync();
+        }
+        catch (Exception ex)
+        {
+            DownloadStatusText.Text = $"Download failed: {ex.Message}";
+            DownloadStatusText.Foreground =
+                (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlertHighBrush"];
+        }
+        finally
+        {
+            DownloadButton.IsEnabled = true;
+            DownloadProgress.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void ShowGpu()
@@ -108,6 +203,23 @@ public sealed partial class SettingsPage : Page
 
         var folder = await picker.PickSingleFolderAsync();
         if (folder is not null) FolderBox.Text = folder.Path;
+    }
+
+    private async void OnBrowseModelFolderClick(object sender, RoutedEventArgs e)
+    {
+        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.ComputerFolder };
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
+
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is null) return;
+
+        ModelFolderBox.Text = folder.Path;
+
+        // Re-scan straight away so the user sees which models that folder
+        // already contains, rather than having to save and come back.
+        _settings.ModelFolder = folder.Path;
+        await LoadModelsAsync();
     }
 
     private async Task<string?> PickFileAsync(params string[] extensions)
@@ -186,6 +298,7 @@ public sealed partial class SettingsPage : Page
     {
         _settings.RecordingsFolder = FolderBox.Text;
         _settings.ProcessExistingOnStart = ProcessExistingCheck.IsChecked == true;
+        _settings.ModelFolder = ModelFolderBox.Text;
 
         if (ModelCombo.SelectedIndex >= 0 && ModelCombo.SelectedIndex < _modelIds.Count)
         {

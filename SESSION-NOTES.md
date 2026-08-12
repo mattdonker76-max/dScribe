@@ -62,13 +62,53 @@ one broken page costs the user that page rather than their monitoring session.
   needed four value converters for colour, duration, relative time and alert
   styling; one readable method is better value while the design moves.
 
-### Still to do in this phase
-- Conversation threading (group transcripts with the 2-minute gap rule).
-- Audio playback from transcript cards.
-- Retention cleanup actually deleting expired audio.
-- Alert sounds and notifications.
-- The Settings model picker cannot yet download a missing model with progress —
-  the service supports it, the UI does not call it.
+### Phase 4 completion (same day)
+All five remaining items are done.
+
+**Conversation threading.** `ConversationGrouping.Group` in Core, per-talkgroup
+with a 2-minute gap. Threads are per-talkgroup rather than a single pass over
+time, because two talkgroups active at once interleave — it has to track the
+last transmission on each independently. Verified: 500 transmissions → 49
+conversations, every thread checked chronological and within the gap rule.
+The Transcripts page has a "Group into conversations" toggle, on by default,
+and search results are grouped too so a hit arrives with the exchange around it.
+
+**Audio playback.** Play/stop on each card via NAudio — the same library the
+engine decodes with, rather than adding WinUI's MediaPlayer as a second audio
+stack. Cards whose audio retention has removed say "audio expired" instead of
+offering a button that fails.
+
+**Retention cleanup.** `CleanupAudio` deletes audio past the retention period
+and marks rows expired; transcripts are never touched. Runs when new traffic
+arrives rather than on a timer, rate-limited to once every five minutes so busy
+traffic does not trigger it repeatedly. Locked files are skipped and retried
+next run rather than being marked expired while still present.
+
+**Alert sounds.** High priority only — medium and low would fire constantly and
+train the user to ignore them. Uses a Windows system sound, which respects the
+user's sound scheme and mute setting and ships nothing needing a licence.
+
+**Model download in Settings**, with progress bar, speed and ETA. Uses the same
+Core service as the console tool via `IProgress<DownloadProgress>` — which is
+exactly the seam the model service was built around.
+
+### Model folder is now configurable
+Found while testing: the app looked only in `%LOCALAPPDATA%` while the 4.9 GB of
+already-downloaded models sat in the repo folder, so it offered to download
+Turbo again. Models are gigabytes and users reasonably keep them on another
+drive. `AppSettings.ModelFolder` (blank = default) plus a folder picker that
+re-scans immediately, so you can see what a folder contains before saving.
+
+### Verified
+- Dashboard, Statistics, Alerts, Settings and Transcripts all captured running.
+- 16 repository/threading checks pass against the real database.
+- Conversation view shows a real traffic stop reconstructed: "CSP Troop 2BE,
+  40 transmissions, 5 units, over 4m 6s", each line attributed and in order.
+
+### Gotcha for future sessions
+**Do not edit source files with PowerShell 5.1 `Get-Content -Raw` /
+`Set-Content`.** It reads UTF-8 as ANSI and silently corrupts non-ASCII
+characters — a `·` became `Â·` in two strings here. Use the editing tools.
 
 
 ## 2026-08-11 — Phase 3: SQLite data layer

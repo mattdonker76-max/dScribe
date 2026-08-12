@@ -134,6 +134,20 @@ public static class CardFactory
             meta.Children.Add(MetaText(row.RadioName ?? $"Unit {row.RadioId}"));
         }
 
+        // Playback, when the audio still exists. Saying "audio expired"
+        // explicitly is better than silently offering nothing: it tells the
+        // user the retention setting worked rather than that something broke.
+        if (row.CanPlayAudio)
+        {
+            meta.Children.Add(MetaText("|"));
+            meta.Children.Add(PlayButton(row.AudioPath!));
+        }
+        else if (row.AudioExpired)
+        {
+            meta.Children.Add(MetaText("|"));
+            meta.Children.Add(MetaText("audio expired"));
+        }
+
         outer.Children.Add(meta);
 
         // --- Transcript text, in a recessed inset ---
@@ -183,4 +197,158 @@ public static class CardFactory
 
     private static TextBlock MetaText(string text) =>
         new() { Text = text, Style = Style("MetaTextStyle") };
+
+    /// <summary>
+    /// A small play/stop toggle for one recording.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately a plain text button rather than an icon with a border: the
+    /// metadata line is 11pt and a full-size button would dominate the card.
+    /// </remarks>
+    private static Button PlayButton(string audioPath)
+    {
+        var button = new Button
+        {
+            Content = "play",
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            FontSize = 11,
+            Foreground = Brush("AccentBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
+        button.Click += (_, _) =>
+        {
+            var player = Services.AudioPlayer.Instance;
+
+            // Clicking the button of the clip already playing stops it.
+            if (player.NowPlaying == audioPath)
+            {
+                player.Stop();
+                button.Content = "play";
+                return;
+            }
+
+            if (player.Play(audioPath))
+            {
+                button.Content = "stop";
+
+                // Reset the label when playback ends on its own. The handler
+                // removes itself so buttons do not accumulate subscriptions
+                // over a long session.
+                Action? onStopped = null;
+                onStopped = () =>
+                {
+                    button.DispatcherQueue.TryEnqueue(() => button.Content = "play");
+                    player.Stopped -= onStopped;
+                };
+                player.Stopped += onStopped;
+            }
+            else
+            {
+                button.Content = "unavailable";
+                button.IsEnabled = false;
+            }
+        };
+
+        return button;
+    }
+
+    /// <summary>
+    /// A conversation: several transmissions on one talkgroup, grouped.
+    /// </summary>
+    /// <remarks>
+    /// The header carries what the exchange was, and the transmissions sit
+    /// inside in the order they were spoken -- oldest first, unlike everywhere
+    /// else in the app, because a conversation only reads correctly forwards.
+    /// </remarks>
+    public static Border ConversationCard(Core.Recordings.ConversationThread thread)
+    {
+        var outer = new StackPanel();
+
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var dot = new Ellipse { Style = Style("CategoryDotStyle"), Fill = UiHelpers.CategoryBrush(thread.Category) };
+        Grid.SetColumn(dot, 0);
+        header.Children.Add(dot);
+
+        var titles = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        titles.Children.Add(new TextBlock
+        {
+            Text = thread.Label,
+            FontSize = 15,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Brush("TextPrimaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+
+        if (thread.HasAlert) titles.Children.Add(PriorityBadge(thread.HighestPriority));
+
+        Grid.SetColumn(titles, 1);
+        header.Children.Add(titles);
+
+        var when = new TextBlock
+        {
+            Text = thread.Started.ToString("MMM d, HH:mm:ss"),
+            Style = Style("MetaTextStyle"),
+        };
+        Grid.SetColumn(when, 2);
+        header.Children.Add(when);
+
+        outer.Children.Add(header);
+
+        // Summary line: what a user needs to decide whether to read the whole
+        // exchange.
+        var participants = thread.ParticipantCount == 1
+            ? "1 unit"
+            : $"{thread.ParticipantCount} units";
+
+        outer.Children.Add(new TextBlock
+        {
+            Text = $"{thread.Transmissions.Count} transmissions · {participants} · " +
+                   $"over {UiHelpers.Duration(thread.Span.TotalSeconds)}",
+            Style = Style("MetaTextStyle"),
+            Margin = new Thickness(17, 0, 0, 8),
+        });
+
+        // Each transmission, oldest first.
+        var body = new StackPanel { Margin = new Thickness(17, 0, 0, 0), Spacing = 6 };
+
+        foreach (var item in thread.Transmissions)
+        {
+            var line = new StackPanel();
+
+            var lineMeta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            lineMeta.Children.Add(MetaText(item.RecordedAt.ToString("HH:mm:ss")));
+            lineMeta.Children.Add(MetaText(item.RadioName ?? (item.RadioId is null ? "unknown unit" : $"Unit {item.RadioId}")));
+
+            if (item.CanPlayAudio) lineMeta.Children.Add(PlayButton(item.AudioPath!));
+
+            line.Children.Add(lineMeta);
+
+            line.Children.Add(new Border
+            {
+                Style = Style("InsetBorderStyle"),
+                Margin = new Thickness(0, 3, 0, 0),
+                Child = new TextBlock
+                {
+                    Text = string.IsNullOrWhiteSpace(item.Text) ? "(no speech detected)" : item.Text,
+                    Style = Style("TranscriptTextStyle"),
+                    Foreground = string.IsNullOrWhiteSpace(item.Text)
+                        ? Brush("TextDimBrush")
+                        : Brush("TextPrimaryBrush"),
+                },
+            });
+
+            body.Children.Add(line);
+        }
+
+        outer.Children.Add(body);
+
+        return new Border { Style = Style("CardBorderStyle"), Child = outer };
+    }
 }

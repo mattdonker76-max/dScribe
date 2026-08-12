@@ -11,6 +11,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RadioTranscriber.Core.Data;
+using RadioTranscriber.Core.Models;
 
 namespace RadioTranscriber.App.Services;
 
@@ -22,6 +23,22 @@ public sealed class AppSettings
     /// <summary>Catalog id, or a full path to any ggml .bin file.</summary>
     [JsonPropertyName("modelId")]
     public string ModelId { get; set; } = "large-v3-turbo";
+
+    /// <summary>
+    /// Where model files live. Empty means the default under local app data.
+    /// </summary>
+    /// <remarks>
+    /// Configurable because models run to gigabytes and users reasonably keep
+    /// them on a different drive -- or already have them somewhere from a
+    /// previous install. Forcing a re-download of several gigabytes because
+    /// the app only looks in one folder would be a poor first impression.
+    /// </remarks>
+    [JsonPropertyName("modelFolder")]
+    public string ModelFolder { get; set; } = "";
+
+    /// <summary>The model folder to actually use.</summary>
+    public string EffectiveModelFolder =>
+        string.IsNullOrWhiteSpace(ModelFolder) ? ModelManager.DefaultModelFolder : ModelFolder;
 
     /// <summary>Transcribe files already present when monitoring starts.</summary>
     [JsonPropertyName("processExistingOnStart")]

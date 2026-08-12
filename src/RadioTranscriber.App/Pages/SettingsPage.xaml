@@ -34,7 +34,32 @@
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">
                     <TextBlock Text="Transcription model" Style="{StaticResource SectionHeaderStyle}" />
-                    <ComboBox x:Name="ModelCombo" Width="420" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBox x:Name="ModelFolderBox" Width="420" IsReadOnly="True"
+                                 PlaceholderText="Default location" />
+                        <Button Content="Change folder..." Style="{StaticResource SubtleButtonStyle}"
+                                Click="OnBrowseModelFolderClick" />
+                    </StackPanel>
+                    <TextBlock Text="Models are gigabytes each. Point this at an existing folder if you already have them."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <ComboBox x:Name="ModelCombo" Width="420" SelectionChanged="OnModelSelectionChanged" />
+                        <Button x:Name="DownloadButton"
+                                Content="Download"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Visibility="Collapsed"
+                                Click="OnDownloadModelClick" />
+                    </StackPanel>
+
+                    <ProgressBar x:Name="DownloadProgress"
+                                 Width="540"
+                                 HorizontalAlignment="Left"
+                                 Visibility="Collapsed" />
+                    <TextBlock x:Name="DownloadStatusText"
+                               Style="{StaticResource MetaTextStyle}"
+                               Visibility="Collapsed" />
+
                     <TextBlock x:Name="ModelHelpText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                     <TextBlock x:Name="GpuText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
                 </StackPanel>

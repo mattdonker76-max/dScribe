@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using RadioTranscriber.App.Controls;
 using RadioTranscriber.Core.Data;
+using RadioTranscriber.Core.Recordings;
 using Windows.System;
 
 namespace RadioTranscriber.App.Pages;
@@ -91,9 +92,28 @@ public sealed partial class TranscriptsPage : Page
     {
         ResultItems.Items.Clear();
 
-        foreach (var row in results)
+        if (ThreadToggle.IsOn)
         {
-            ResultItems.Items.Add(CardFactory.TranscriptCard(row, showRelativeTime: false));
+            // Grouped view. Search results are grouped too, which means a hit
+            // arrives with the surrounding exchange rather than as an isolated
+            // line -- usually the thing that makes it make sense.
+            var threads = ConversationGrouping.Group(results);
+
+            SubtitleText.Text += threads.Count > 0
+                ? $"  ·  {threads.Count} conversation(s)"
+                : "";
+
+            foreach (var thread in threads)
+            {
+                ResultItems.Items.Add(CardFactory.ConversationCard(thread));
+            }
+        }
+        else
+        {
+            foreach (var row in results)
+            {
+                ResultItems.Items.Add(CardFactory.TranscriptCard(row, showRelativeTime: false));
+            }
         }
 
         if (results.Count > 0)
@@ -129,6 +149,13 @@ public sealed partial class TranscriptsPage : Page
     {
         // Ignore the selection change raised while the dropdown is being built.
         if (_loadingFilters) return;
+        Load();
+    }
+
+    private void OnThreadToggled(object sender, RoutedEventArgs e)
+    {
+        // Toggled fires while the page is still being constructed.
+        if (!IsLoaded) return;
         Load();
     }
 

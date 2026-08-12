@@ -27,7 +27,15 @@ public sealed record StoredTranscription(
     double AudioSeconds,
     string Text,
     bool Rough,
-    AlertPriority HighestPriority);
+    AlertPriority HighestPriority,
+    string? AudioPath = null,
+    bool AudioExpired = false)
+{
+    /// <summary>True when the audio file is still on disk and playable.</summary>
+    public bool CanPlayAudio => !AudioExpired
+                                && !string.IsNullOrEmpty(AudioPath)
+                                && File.Exists(AudioPath);
+}
 
 public sealed record TalkgroupEntry(int TalkgroupId, string Name, string? Description, string? Category);
 
@@ -151,6 +159,7 @@ public sealed class TranscriptionRepository(Database database)
         var sql = $"""
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
                    g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   t.audio_path, t.audio_expired,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
                     ORDER BY CASE a.priority
                         WHEN 'High' THEN 3 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 1 ELSE 0 END DESC
@@ -195,6 +204,7 @@ public sealed class TranscriptionRepository(Database database)
         using var command = database.CreateCommand("""
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
                    g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   t.audio_path, t.audio_expired,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
                     ORDER BY CASE a.priority
                         WHEN 'High' THEN 3 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 1 ELSE 0 END DESC
@@ -221,9 +231,11 @@ public sealed class TranscriptionRepository(Database database)
 
         while (reader.Read())
         {
-            var priority = reader.IsDBNull(12)
+            // Column order: the audio columns were added after `rough`, so the
+            // alert-priority subquery is now last at index 14.
+            var priority = reader.IsDBNull(14)
                 ? AlertPriority.None
-                : Enum.TryParse<AlertPriority>(reader.GetString(12), out var parsed) ? parsed : AlertPriority.None;
+                : Enum.TryParse<AlertPriority>(reader.GetString(14), out var parsed) ? parsed : AlertPriority.None;
 
             results.Add(new StoredTranscription(
                 Id: reader.GetInt64(0),
@@ -238,7 +250,9 @@ public sealed class TranscriptionRepository(Database database)
                 AudioSeconds: reader.GetDouble(9),
                 Text: reader.GetString(10),
                 Rough: reader.GetInt32(11) != 0,
-                HighestPriority: priority));
+                HighestPriority: priority,
+                AudioPath: reader.IsDBNull(12) ? null : reader.GetString(12),
+                AudioExpired: reader.GetInt32(13) != 0));
         }
 
         return results;
@@ -521,6 +535,122 @@ public sealed class TranscriptionRepository(Database database)
         command.Parameters.AddWithValue("$name", string.IsNullOrWhiteSpace(name) ? DBNull.Value : name);
         command.Parameters.AddWithValue("$updated", ToDb(DateTime.Now));
         command.ExecuteNonQuery();
+    }
+
+    /// <param name="Deleted">Audio files removed from disk.</param>
+    /// <param name="BytesFreed">Disk space recovered.</param>
+    /// <param name="Missing">Rows whose audio had already gone.</param>
+    public sealed record CleanupResult(int Deleted, long BytesFreed, int Missing);
+
+    /// <summary>
+    /// Deletes audio older than the retention period.
+    /// </summary>
+    /// <remarks>
+    /// Transcripts are never touched -- only the audio files, which are the
+    /// bulk of the disk usage. Rows are marked <c>audio_expired</c> rather than
+    /// having their path cleared, so the UI can say "audio expired" instead of
+    /// showing a play button that fails.
+    ///
+    /// A retention of 0 means delete as soon as the recording is transcribed,
+    /// which is the Python version's default.
+    /// </remarks>
+    public CleanupResult CleanupAudio(int retentionDays)
+    {
+        if (retentionDays < 0) return new CleanupResult(0, 0, 0);
+
+        var cutoff = DateTime.Now.AddDays(-retentionDays);
+
+        // Only rows that still claim to have audio. Anything already expired
+        // has been dealt with on a previous run.
+        using var select = database.CreateCommand("""
+            SELECT id, audio_path
+            FROM transcriptions
+            WHERE audio_expired = 0
+              AND audio_path IS NOT NULL
+              AND recorded_at < $cutoff;
+            """);
+
+        select.Parameters.AddWithValue("$cutoff", ToDb(cutoff));
+
+        var candidates = new List<(long Id, string Path)>();
+        using (var reader = select.ExecuteReader())
+        {
+            while (reader.Read()) candidates.Add((reader.GetInt64(0), reader.GetString(1)));
+        }
+
+        if (candidates.Count == 0) return new CleanupResult(0, 0, 0);
+
+        var deleted = 0;
+        var missing = 0;
+        long freed = 0;
+
+        using var transaction = database.BeginTransaction();
+
+        foreach (var (id, path) in candidates)
+        {
+            try
+            {
+                if (File.Exists(path))
+                {
+                    freed += new FileInfo(path).Length;
+                    File.Delete(path);
+                    deleted++;
+                }
+                else
+                {
+                    // Already gone -- the user moved or deleted it themselves.
+                    // Still mark it expired so we stop looking.
+                    missing++;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Locked or permission-denied: skip it and try again next run
+                // rather than marking it expired when it is still there.
+                continue;
+            }
+
+            using var update = database.CreateCommand(
+                "UPDATE transcriptions SET audio_expired = 1 WHERE id = $id;");
+            update.Transaction = transaction;
+            update.Parameters.AddWithValue("$id", id);
+            update.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return new CleanupResult(deleted, freed, missing);
+    }
+
+    /// <param name="WithAudio">Rows whose audio file is still on disk.</param>
+    public sealed record StorageUsage(long WithAudio, long Expired, long BytesOnDisk);
+
+    /// <summary>
+    /// How much disk the retained audio is using.
+    /// </summary>
+    public StorageUsage GetStorageUsage()
+    {
+        using var command = database.CreateCommand("""
+            SELECT audio_path, audio_expired
+            FROM transcriptions
+            WHERE audio_path IS NOT NULL;
+            """);
+
+        long withAudio = 0, expired = 0, bytes = 0;
+
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (reader.GetInt32(1) != 0) { expired++; continue; }
+
+            var path = reader.GetString(0);
+            if (!File.Exists(path)) continue;
+
+            withAudio++;
+            try { bytes += new FileInfo(path).Length; }
+            catch (IOException) { /* size is a nice-to-have, not worth failing over */ }
+        }
+
+        return new StorageUsage(withAudio, expired, bytes);
     }
 
     /// <summary>

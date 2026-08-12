@@ -1,4 +1,4 @@
-// ---------------------------------------------------------------------------
+﻿// ---------------------------------------------------------------------------
 // MonitoringService.cs
 //
 // Owns the live transcription loop for the UI: loads the model, watches the
@@ -72,10 +72,10 @@ public sealed class MonitoringService
 
         try
         {
-            var catalog = await ModelCatalog.LoadAsync(
-                Path.Combine(ModelManager.DefaultModelFolder, "models.json"));
+            var modelFolder = settings.EffectiveModelFolder;
 
-            var manager = new ModelManager(catalog, new ModelDownloader(_http), ModelManager.DefaultModelFolder);
+            var catalog = await ModelCatalog.LoadAsync(Path.Combine(modelFolder, "models.json"));
+            var manager = new ModelManager(catalog, new ModelDownloader(_http), modelFolder);
             var modelPath = await manager.ResolveAsync(settings.ModelId);
 
             TranscriptionEngine.SelectBackend(Backend.Vulkan);
@@ -105,12 +105,25 @@ public sealed class MonitoringService
             try
             {
                 App.Repository.Save(result);
+
+                // Retention runs here rather than on a timer: it only has work
+                // to do when something new arrives, and this keeps it off a
+                // background thread that would contend for the same database.
+                MaybeRunCleanup(settings, dispatcher);
             }
             catch (Exception ex)
             {
                 // Never let a storage problem stop live monitoring; the
                 // operator still needs to see the traffic.
                 dispatcher.TryEnqueue(() => Problem?.Invoke($"Could not save: {ex.Message}"));
+            }
+
+            // A high-priority keyword is the reason someone runs this app while
+            // doing something else, so it makes a noise. Medium and low do not
+            // -- an alert that fires constantly stops being an alert.
+            if (settings.AlertSoundEnabled && result.HighestPriority == AlertPriority.High)
+            {
+                AudioPlayer.PlayAlertSound();
             }
 
             // Events arrive on a background thread. Anything touching the UI
@@ -126,6 +139,38 @@ public sealed class MonitoringService
 
         IsRunning = true;
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Last time retention cleanup ran, to avoid running it per clip.</summary>
+    private DateTime _lastCleanup = DateTime.MinValue;
+
+    /// <summary>
+    /// Runs audio retention cleanup, at most once every few minutes.
+    /// </summary>
+    /// <remarks>
+    /// Rate-limited because during busy traffic this would otherwise run
+    /// several times a minute, scanning rows to find nothing new to delete.
+    /// </remarks>
+    private void MaybeRunCleanup(AppSettings settings, DispatcherQueue dispatcher)
+    {
+        if (DateTime.Now - _lastCleanup < TimeSpan.FromMinutes(5)) return;
+        _lastCleanup = DateTime.Now;
+
+        try
+        {
+            var result = App.Repository.CleanupAudio(settings.AudioRetentionDays);
+
+            if (result.Deleted > 0)
+            {
+                var freedMb = result.BytesFreed / (1024.0 * 1024);
+                dispatcher.TryEnqueue(() =>
+                    Problem?.Invoke($"Retention: removed {result.Deleted} audio file(s), freed {freedMb:F0} MB"));
+            }
+        }
+        catch (Exception ex)
+        {
+            dispatcher.TryEnqueue(() => Problem?.Invoke($"Retention cleanup failed: {ex.Message}"));
+        }
     }
 
     public void Stop()
