@@ -281,6 +281,152 @@ public sealed class Database : IDisposable
         return result is null or DBNull ? null : Convert.ToInt32(result);
     }
 
+    /// <summary>
+    /// Writes a consistent snapshot of the database to another file.
+    /// </summary>
+    /// <remarks>
+    /// VACUUM INTO rather than copying the file. In WAL mode recent writes live
+    /// in a separate -wal file, so a plain file copy taken while the app is
+    /// running can miss them and produce a subtly inconsistent database -- the
+    /// worst kind of broken backup, because it restores without complaint and
+    /// only misbehaves later.
+    ///
+    /// VACUUM INTO also compacts as it writes, so the snapshot is typically
+    /// smaller than the live file.
+    /// </remarks>
+    public void SnapshotTo(string destinationPath)
+    {
+        // VACUUM INTO refuses to overwrite, so clear any previous attempt.
+        if (File.Exists(destinationPath)) File.Delete(destinationPath);
+
+        var directory = System.IO.Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = "VACUUM INTO $path;";
+        command.Parameters.AddWithValue("$path", destinationPath);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Replaces the contents of this database with another file's.
+    /// </summary>
+    /// <remarks>
+    /// Done by copying tables inside one transaction rather than swapping files
+    /// on disk. The connection stays open and valid throughout, so no other
+    /// part of the app has to be told to let go of it and reconnect -- and if
+    /// anything fails, the transaction rolls back and the user still has their
+    /// data.
+    /// </remarks>
+    public void ReplaceContentsFrom(string sourcePath, IEnumerable<string> tables)
+    {
+        if (!File.Exists(sourcePath)) throw new FileNotFoundException("Backup database not found.", sourcePath);
+
+        Execute("PRAGMA foreign_keys = OFF;");
+
+        using (var attach = _connection.CreateCommand())
+        {
+            attach.CommandText = "ATTACH DATABASE $path AS backup;";
+            attach.Parameters.AddWithValue("$path", sourcePath);
+            attach.ExecuteNonQuery();
+        }
+
+        try
+        {
+            using var transaction = _connection.BeginTransaction();
+
+            foreach (var table in tables)
+            {
+                Execute($"DELETE FROM main.{table};", transaction);
+                Execute($"INSERT INTO main.{table} SELECT * FROM backup.{table};", transaction);
+            }
+
+            transaction.Commit();
+        }
+        finally
+        {
+            Execute("DETACH DATABASE backup;");
+            Execute("PRAGMA foreign_keys = ON;");
+        }
+
+        // The search index is external-content, so it does not follow the rows
+        // in automatically; it has to be rebuilt or searches silently return
+        // results for transcripts that no longer exist.
+        RebuildSearchIndex();
+    }
+
+    /// <summary>
+    /// Merges rows from another database, skipping anything already present.
+    /// </summary>
+    /// <returns>How many transcriptions were added.</returns>
+    public int MergeFrom(string sourcePath)
+    {
+        if (!File.Exists(sourcePath)) throw new FileNotFoundException("Backup database not found.", sourcePath);
+
+        using (var attach = _connection.CreateCommand())
+        {
+            attach.CommandText = "ATTACH DATABASE $path AS backup;";
+            attach.Parameters.AddWithValue("$path", sourcePath);
+            attach.ExecuteNonQuery();
+        }
+
+        try
+        {
+            using var transaction = _connection.BeginTransaction();
+
+            var before = CountRows("main.transcriptions", transaction);
+
+            // Filenames are unique, which is what makes merging safe: the same
+            // recording restored twice cannot produce two rows.
+            Execute("""
+                INSERT OR IGNORE INTO main.transcriptions
+                SELECT * FROM backup.transcriptions;
+                """, transaction);
+
+            // Reference data is merged too, so restoring an old archive does
+            // not lose talkgroup names or unit names recorded since.
+            Execute("INSERT OR IGNORE INTO main.talkgroups SELECT * FROM backup.talkgroups;", transaction);
+            Execute("INSERT OR IGNORE INTO main.radios SELECT * FROM backup.radios;", transaction);
+
+            // Alerts carry their own ids which may already be taken, so they
+            // are re-keyed by letting SQLite assign new ones.
+            Execute("""
+                INSERT INTO main.alerts (transcription_id, keyword, priority, matched_text, acknowledged)
+                SELECT t.id, b.keyword, b.priority, b.matched_text, b.acknowledged
+                FROM backup.alerts b
+                JOIN backup.transcriptions bt ON bt.id = b.transcription_id
+                JOIN main.transcriptions t ON t.filename = bt.filename
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM main.alerts a
+                    WHERE a.transcription_id = t.id AND a.keyword = b.keyword);
+                """, transaction);
+
+            var added = CountRows("main.transcriptions", transaction) - before;
+
+            transaction.Commit();
+            RebuildSearchIndex();
+            return added;
+        }
+        finally
+        {
+            Execute("DETACH DATABASE backup;");
+        }
+    }
+
+    private int CountRows(string table, SqliteTransaction? transaction = null)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = $"SELECT COUNT(*) FROM {table};";
+        command.Transaction = transaction;
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
+    /// <summary>
+    /// Rebuilds the full-text index from the transcriptions table.
+    /// </summary>
+    public void RebuildSearchIndex() =>
+        Execute("INSERT INTO transcription_search (transcription_search) VALUES ('rebuild');");
+
     public void Dispose()
     {
         // Folds the write-ahead log back into the main file so the database is

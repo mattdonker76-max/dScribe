@@ -987,6 +987,97 @@ public sealed class TranscriptionRepository(Database database)
         return new CleanupResult(deleted, freed, missing);
     }
 
+    /// <param name="AudioDeleted">Audio files removed from disk, if asked.</param>
+    public sealed record ClearResult(long TranscriptionsDeleted, long AlertsDeleted, int AudioDeleted);
+
+    /// <summary>
+    /// Deletes traffic: transcriptions and their alerts.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately keeps talkgroups, radios and their user-assigned names.
+    /// Those represent work the user did -- importing a 2,988-row spreadsheet,
+    /// naming units one at a time in the logbook -- and losing them while
+    /// meaning to clear last week's traffic would be a genuinely bad surprise.
+    ///
+    /// <see cref="ResetEverything"/> is the one that does not spare them.
+    /// </remarks>
+    public ClearResult ClearTraffic(bool deleteAudio)
+    {
+        var audioDeleted = 0;
+
+        if (deleteAudio)
+        {
+            var paths = new List<(long Id, string Path)>();
+
+            using (var select = database.CreateCommand(
+                "SELECT id, audio_path FROM transcriptions WHERE audio_path IS NOT NULL AND audio_expired = 0;"))
+            using (var reader = select.ExecuteReader())
+            {
+                while (reader.Read()) paths.Add((reader.GetInt64(0), reader.GetString(1)));
+            }
+
+            foreach (var (_, path) in paths)
+            {
+                try
+                {
+                    if (File.Exists(path)) { File.Delete(path); audioDeleted++; }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Locked or permission-denied. The row goes either way;
+                    // an orphaned file is a smaller problem than a failed clear.
+                }
+            }
+        }
+
+        var transcriptions = CountAll("transcriptions");
+        var alerts = CountAll("alerts");
+
+        using (var transaction = database.BeginTransaction())
+        {
+            // Alerts first: the foreign key cascades, but being explicit keeps
+            // the counts honest and does not rely on cascade being enabled.
+            database.Execute("DELETE FROM alerts;", transaction);
+            database.Execute("DELETE FROM transcriptions;", transaction);
+            transaction.Commit();
+        }
+
+        // Reclaim the space rather than leaving a large sparse file behind;
+        // a "clear everything" that leaves a 150 MB database looks broken.
+        database.Execute("VACUUM;");
+        database.RebuildSearchIndex();
+
+        return new ClearResult(transcriptions, alerts, audioDeleted);
+    }
+
+    /// <summary>
+    /// Returns the database to its first-run state.
+    /// </summary>
+    /// <remarks>
+    /// Everything: traffic, talkgroups, radios and their names. Settings files
+    /// live outside the database and are the caller's to remove.
+    /// </remarks>
+    public ClearResult ResetEverything(bool deleteAudio)
+    {
+        var result = ClearTraffic(deleteAudio);
+
+        using (var transaction = database.BeginTransaction())
+        {
+            database.Execute("DELETE FROM talkgroups;", transaction);
+            database.Execute("DELETE FROM radios;", transaction);
+            transaction.Commit();
+        }
+
+        database.Execute("VACUUM;");
+        return result;
+    }
+
+    private long CountAll(string table)
+    {
+        using var command = database.CreateCommand($"SELECT COUNT(*) FROM {table};");
+        return Convert.ToInt64(command.ExecuteScalar());
+    }
+
     /// <param name="WithAudio">Rows whose audio file is still on disk.</param>
     public sealed record StorageUsage(long WithAudio, long Expired, long BytesOnDisk);
 

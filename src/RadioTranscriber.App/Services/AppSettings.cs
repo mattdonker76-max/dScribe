@@ -139,6 +139,42 @@ public sealed class AppSettings
     [JsonPropertyName("audioRetentionGigabytes")]
     public double AudioRetentionGigabytes { get; set; } = 20;
 
+    /// <summary>Write a backup archive on a schedule.</summary>
+    [JsonPropertyName("autoBackupEnabled")]
+    public bool AutoBackupEnabled { get; set; }
+
+    /// <summary>Days between automatic backups.</summary>
+    [JsonPropertyName("autoBackupIntervalDays")]
+    public int AutoBackupIntervalDays { get; set; } = 7;
+
+    /// <summary>
+    /// How many automatic backups to keep before deleting the oldest.
+    /// </summary>
+    /// <remarks>
+    /// Kept deliberately small. Backups without a cap are how a "helpful"
+    /// feature quietly fills a disk, and older archives lose value fast when
+    /// each one already contains the full history.
+    /// </remarks>
+    [JsonPropertyName("autoBackupKeep")]
+    public int AutoBackupKeep { get; set; } = 5;
+
+    /// <summary>Include audio in automatic backups.</summary>
+    /// <remarks>
+    /// Off by default: audio is roughly sixteen times the size of the
+    /// transcripts, and a scheduled job is exactly where that cost compounds
+    /// unnoticed.
+    /// </remarks>
+    [JsonPropertyName("autoBackupIncludeAudio")]
+    public bool AutoBackupIncludeAudio { get; set; }
+
+    /// <summary>Where automatic backups are written.</summary>
+    [JsonIgnore]
+    public string BackupFolder => Path.Combine(EffectiveRecordingsRoot, "Backups");
+
+    /// <summary>The folder holding settings, keywords and radio codes.</summary>
+    [JsonIgnore]
+    public string ConfigFolder => Path.GetDirectoryName(Database.DefaultPath)!;
+
     public static string SettingsPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath)!, "settings.json");
 

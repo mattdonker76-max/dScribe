@@ -70,6 +70,7 @@ public sealed partial class SettingsPage : Page
         await LoadModelsAsync();
         ShowGpu();
         RefreshStorage();
+        LoadBackupSettings();
     }
 
     private void OnRefreshStorageClick(object sender, RoutedEventArgs e) => RefreshStorage();
@@ -530,6 +531,8 @@ public sealed partial class SettingsPage : Page
             ? RetentionSizeBox.Value
             : 20;
 
+        SaveBackupSettings();
+        SaveBackupSettings();
         _settings.DailyDigestEnabled = DailyDigestCheck.IsChecked == true;
         _settings.DailyDigestTimeText = DigestTimePicker.Time.ToString(@"hh\:mm");
 

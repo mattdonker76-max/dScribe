@@ -103,6 +103,7 @@ public partial class App : Application
             // until the user hovers over it is a common and irritating bug.
             Main?.DisposeTray();
             Services.DigestScheduler.Instance.Stop();
+            Services.BackupScheduler.Instance.Stop();
 
             // Stop transcribing before closing the database, or an in-flight
             // save would fail on a disposed connection.
@@ -117,5 +118,6 @@ public partial class App : Application
         // Checks at startup as well as on its interval, so a digest missed
         // while the app was closed is still written.
         Services.DigestScheduler.Instance.Start();
+        Services.BackupScheduler.Instance.Start();
     }
 }

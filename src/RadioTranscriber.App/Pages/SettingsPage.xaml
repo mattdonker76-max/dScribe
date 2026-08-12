@@ -178,6 +178,57 @@
                 </StackPanel>
             </Border>
 
+            <!-- Backup -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Backup" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="A backup holds every transcript, alert, talkgroup name, unit name and your settings, in one .zip file. Audio is optional because it is roughly sixteen times the size of the transcripts."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <CheckBox x:Name="BackupIncludeAudioCheck" Content="Include audio files" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Export backup..." Style="{StaticResource PrimaryButtonStyle}" Click="OnExportBackupClick" />
+                        <Button Content="Import backup..." Style="{StaticResource SubtleButtonStyle}" Click="OnImportBackupClick" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="BackupResultText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <Rectangle Style="{StaticResource SeparatorStyle}" />
+
+                    <CheckBox x:Name="AutoBackupCheck" Content="Back up automatically" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <NumberBox x:Name="BackupIntervalBox" Header="Every (days)" Width="130"
+                                   Minimum="1" Maximum="365" SpinButtonPlacementMode="Compact" />
+                        <NumberBox x:Name="BackupKeepBox" Header="Keep last" Width="130"
+                                   Minimum="1" Maximum="50" SpinButtonPlacementMode="Compact" />
+                        <CheckBox x:Name="AutoBackupAudioCheck" Content="Include audio"
+                                  VerticalAlignment="Bottom" Margin="0,0,0,6" />
+                    </StackPanel>
+                    <TextBlock x:Name="AutoBackupStatusText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <!-- Destructive actions, kept visually distinct and last. -->
+            <Border Style="{StaticResource PanelBorderStyle}" BorderBrush="{StaticResource AlertHighBrush}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Start over" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="Both of these ask for confirmation, and offer to export a backup first."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <CheckBox x:Name="DeleteAudioCheck" Content="Also delete the audio files" IsChecked="True" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Clear traffic" Style="{StaticResource SubtleButtonStyle}" Click="OnClearTrafficClick" />
+                        <Button Content="Full reset" Style="{StaticResource DangerButtonStyle}" Click="OnFullResetClick" />
+                    </StackPanel>
+
+                    <TextBlock Text="Clear traffic removes transcripts and alerts, but keeps your talkgroup names, unit names, keywords and settings. Full reset returns the app to how it was on first run."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ClearResultText" Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <StackPanel Orientation="Horizontal" Spacing="10">
                 <Button Content="Save settings" Style="{StaticResource PrimaryButtonStyle}" Click="OnSaveClick" />
                 <TextBlock x:Name="SaveResultText" Style="{StaticResource MetaTextStyle}" VerticalAlignment="Center" />
