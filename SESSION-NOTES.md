@@ -545,14 +545,11 @@ stays small is the point there.
 run". It clears the database, but `settings.json` and `radio_codes.json` live
 outside it and survive.
 
-### Still unverified
+### Verified 2026-08-13
 
-The destructive buttons have not been exercised interactively since the fix.
-The failing path was proven fixed (`Cleared 1,445 transcriptions, 46 alerts,
-414 audio files` where it previously said `Failed:`), but the new
-always-delete-audio wiring and the forced-audio backup path have only been
-compiled, not clicked. Matt should test `Back up first`, confirm the .zip
-contains audio, then clear and re-import.
+Matt ran the whole round trip by hand: backed up, reset everything, imported
+the backup. Everything came back as expected. The always-delete-audio wiring
+and the forced-audio backup path are now proven, not just compiled.
 
 ## 2026-08-12 (evening) - The app was DPI unaware
 
@@ -602,10 +599,75 @@ made the result trustworthy was an A/B on the same monitor with the same
 script: build without the manifest, dead on all seven pages; build with it,
 alive on all seven. **A UI test that cannot fail on demand is not evidence.**
 
-### Also found, not yet fixed
+## 2026-08-13 - Stop crashed the app, and only one copy now runs
 
-`crash.log` shows three entries from today: pressing **Stop** while a file is
-mid-transcription throws `Cannot dispose while processing, please use
-DisposeAsync instead` from `TranscriptionEngine.Dispose` via
-`MonitoringService.Stop`. The engine is disposed synchronously while whisper is
-still running.
+### Stop disposed the engine underneath a running inference
+
+Pressing **Stop** while a recording was being transcribed threw `Cannot dispose
+while processing, please use DisposeAsync instead` out of the click handler.
+
+`Stop` waited three seconds for the pipeline and then disposed the engine
+regardless. A clip mid-transcription outlasts that, so the wait timed out and
+the engine was torn down under a running inference. Whisper.net refuses that
+rather than waiting, because freeing native state under an active inference
+would take the process down.
+
+The wait is now real and the teardown asynchronous:
+
+- `TranscriptionEngine.DisposeAsync` lets the native side unwind first. The
+  synchronous `Dispose` stays for the benchmark CLI, where nothing is ever in
+  flight, and now documents that limit.
+- `MonitoringService.StopAsync` awaits the pipeline instead of racing it. The
+  60 second timeout that remains is a backstop against a genuine hang, not a
+  routine path, and even then the engine is released asynchronously so that
+  path cannot throw either.
+- The Dashboard awaits it, disables both buttons and shows "Stopping...".
+- `Stop()` remains for the window's `Closed` handler, which cannot await. It
+  runs the async stop on a threadpool thread rather than blocking on it
+  directly - awaiting from the UI thread and then blocking that thread is the
+  classic deadlock, and a hang there would leave a process the user cannot
+  close.
+
+### Only one instance now
+
+Two copies were found running during testing. Nothing prevented it, and two
+would watch the same `Live` folder and write to one SQLite file. Easy to hit by
+accident, because closing the window only hides the app to the tray, so the
+"closed" app is still running when it is launched again.
+
+A named mutex claimed at the top of `OnLaunched`, before the database is
+opened. A second launch brings the running instance forward - including out of
+the tray - and exits. Chosen over the Windows App SDK's activation redirection,
+which wants to run before the XAML host starts and would mean hand-writing the
+generated entry point.
+
+### Both proven by A/B, not by inspection
+
+The **Stop** fix: same test, which starts monitoring, waits until three clips
+have been through so the pipeline is in steady state, then clicks Stop through
+UI Automation. Unfixed, the click throws. Fixed, it does not, the app survives
+and `crash.log` does not grow.
+
+Note that the failure surfaced as an exception coming back out of the UIA
+`Invoke` call, *not* as a crash log entry or a dead process. A test checking
+only "did the app exit" reported the broken build as clean. Worth remembering:
+**pick the failure signal from what the bug actually does.**
+
+### Harness traps hit again
+
+Two more coordinate and marshalling errors, on top of the three recorded
+yesterday:
+
+- `FindWindow(null, title)` from PowerShell finds nothing. PowerShell converts
+  `$null` to an empty string when binding a `[string]` parameter, and an empty
+  class name matches no window. Declare the parameter as `IntPtr` and pass
+  `IntPtr::Zero`. This made a working guard look broken.
+- Every wheel test ran on the laptop display until Matt pointed out that the
+  app always opens there. The bug was on the second monitor. `wheel-pages.ps1`
+  now takes `-Monitor`.
+
+### Useful window identifiers
+
+Main window: class `WinUIDesktopWin32WindowClass`, title `Radio Transcriber`.
+`FindWindow` locates it even when hidden in the tray, which
+`Process.MainWindowHandle` does not.
