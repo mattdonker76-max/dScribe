@@ -152,9 +152,23 @@ public sealed partial class DashboardPage : Page
         UpdateButtons();
     }
 
-    private void OnStopClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Stops monitoring.
+    /// </summary>
+    /// <remarks>
+    /// Awaited rather than fire-and-forget, and both buttons are disabled while
+    /// it runs: stopping has to wait for whatever clip is being transcribed, so
+    /// there is a real pause here, and a Start click landing in the middle of a
+    /// teardown would be a mess.
+    /// </remarks>
+    private async void OnStopClick(object sender, RoutedEventArgs e)
     {
-        MonitoringService.Instance.Stop();
+        StartButton.IsEnabled = false;
+        StopButton.IsEnabled = false;
+        SetStatus("Stopping...", "WarningBrush");
+
+        await MonitoringService.Instance.StopAsync();
+
         UpdateButtons();
     }
 

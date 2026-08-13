@@ -38,7 +38,7 @@ public enum Backend
 /// inference and nothing else. In the finished app there will be one of these
 /// alive for as long as the app is running.
 /// </summary>
-public sealed class TranscriptionEngine : IDisposable
+public sealed class TranscriptionEngine : IDisposable, IAsyncDisposable
 {
     // "readonly" means these can only be assigned in the constructor. It is a
     // promise to the reader (and the compiler) that they never change after the
@@ -214,10 +214,30 @@ public sealed class TranscriptionEngine : IDisposable
     /// garbage collector cannot clean up for me" -- here, native memory holding
     /// several gigabytes of model weights. Callers use "using var engine = ..."
     /// to guarantee this runs.
+    ///
+    /// Only safe when no transcription is in flight. Whisper.net throws
+    /// "Cannot dispose while processing" rather than waiting, because tearing
+    /// down native state underneath a running inference would crash the
+    /// process. Anything that can be disposed while work may still be running
+    /// must use <see cref="DisposeAsync"/> instead.
     /// </remarks>
     public void Dispose()
     {
         _processor.Dispose();
+        _factory.Dispose();
+    }
+
+    /// <summary>
+    /// Releases the model, waiting for any in-flight transcription to stop.
+    /// </summary>
+    /// <remarks>
+    /// This is the one to call when a transcription may still be running --
+    /// stopping monitoring, or closing the app mid-clip. It waits for the
+    /// native side to unwind before freeing anything.
+    /// </remarks>
+    public async ValueTask DisposeAsync()
+    {
+        await _processor.DisposeAsync();
         _factory.Dispose();
     }
 }

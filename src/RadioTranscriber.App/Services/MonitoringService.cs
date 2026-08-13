@@ -225,32 +225,78 @@ public sealed class MonitoringService
         }
     }
 
-    public void Stop()
+    /// <summary>
+    /// Stops monitoring, waiting for any clip still being transcribed.
+    /// </summary>
+    /// <remarks>
+    /// This used to wait three seconds for the pipeline and then dispose the
+    /// engine regardless. A clip mid-transcription takes longer than that, so
+    /// the wait timed out and the engine was torn down underneath a running
+    /// inference -- Whisper.net threw "Cannot dispose while processing" and the
+    /// app went down with it.
+    ///
+    /// So the wait is now real. Cancelling makes the pipeline abandon the clip
+    /// at its next segment boundary, which is quick, but "quick" is not
+    /// something to hard-code a deadline against: on a long clip, or with the
+    /// GPU busy, it is however long it is. The timeout that remains is a
+    /// backstop against a genuine hang, not a routine path, and even then the
+    /// engine is released asynchronously so it cannot throw.
+    /// </remarks>
+    public async Task StopAsync()
     {
         if (!IsRunning) return;
+
+        // Cleared first, so the UI disables Stop immediately and a second click
+        // cannot start a parallel teardown.
+        IsRunning = false;
+        StateChanged?.Invoke();
 
         _cancellation?.Cancel();
         _watcher?.Dispose();
 
-        try
+        if (_pumpTask is not null)
         {
-            _pumpTask?.Wait(TimeSpan.FromSeconds(3));
-        }
-        catch (AggregateException)
-        {
-            // Cancellation surfaces here; nothing to do.
+            try
+            {
+                await _pumpTask.WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            catch (OperationCanceledException)
+            {
+                // The expected way for a cancelled pipeline to finish.
+            }
+            catch (TimeoutException)
+            {
+                Problem?.Invoke("Monitoring did not stop cleanly; the model was released anyway.");
+            }
+            catch (Exception ex)
+            {
+                Problem?.Invoke($"Error while stopping: {ex.Message}");
+            }
         }
 
-        // The engine is disposed too. Holding several gigabytes of model
-        // weights on the GPU while stopped would be rude on a laptop.
-        _engine?.Dispose();
+        // The engine goes too. Holding several gigabytes of model weights on
+        // the GPU while stopped would be rude on a laptop.
+        if (_engine is not null) await _engine.DisposeAsync();
+
         _engine = null;
         _watcher = null;
+        _pumpTask = null;
         _cancellation?.Dispose();
         _cancellation = null;
 
-        IsRunning = false;
         LoadedModel = null;
         StateChanged?.Invoke();
     }
+
+    /// <summary>
+    /// Blocking stop, for shutdown paths that cannot await.
+    /// </summary>
+    /// <remarks>
+    /// Only the window's Closed handler should use this. It runs the async stop
+    /// on a threadpool thread rather than blocking on it directly: awaiting
+    /// from the UI thread and then blocking that same thread is the classic way
+    /// to deadlock, and a hang here would leave a process the user cannot
+    /// close.
+    /// </remarks>
+    public void Stop() => Task.Run(StopAsync).Wait(TimeSpan.FromSeconds(70));
 }

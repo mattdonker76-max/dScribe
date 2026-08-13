@@ -119,7 +119,7 @@ public sealed partial class MainWindow : Window
         _tray.MonitoringRequested += start => DispatcherQueue.TryEnqueue(async () =>
         {
             if (start) await MonitoringService.Instance.StartAsync(DispatcherQueue);
-            else MonitoringService.Instance.Stop();
+            else await MonitoringService.Instance.StopAsync();
             UpdateTrayTooltip();
         });
 
