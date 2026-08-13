@@ -671,3 +671,49 @@ yesterday:
 Main window: class `WinUIDesktopWin32WindowClass`, title `Radio Transcriber`.
 `FindWindow` locates it even when hidden in the tray, which
 `Process.MainWindowHandle` does not.
+
+### The test scripts now live in the repo
+
+`tools/ui-tests/`, with a README covering what each one proves and every trap
+listed above. They were written in a temporary folder that gets cleaned up,
+which would have thrown away the only way to reproduce any of these bugs.
+
+---
+
+## Where things stand - 2026-08-13 (paused here)
+
+Everything is committed and the working tree is clean. The Release build at
+`src\RadioTranscriber.App\bin\x64\Release\net9.0-windows10.0.19041.0\win-x64\`
+is current and was verified directly, not just built: per-monitor DPI aware,
+Stop clean mid-transcription, wheel working on both monitors.
+
+Two recordings are waiting in `Radio-Data\Live`.
+
+### Fixed and proven during Matt's testing
+
+| Bug | Commit |
+|---|---|
+| Clear traffic / Full reset failed on a background thread | `987cb77` |
+| Clearing left orphaned audio; backup now forced to include it | `0c7f687` |
+| Mouse wheel dead on the second monitor (app was DPI unaware) | `421d76a` |
+| Stop crashed the app mid-transcription | `5c14ef8` |
+| Several copies of the app could run at once | `1db832e` |
+
+Matt also confirmed the backup / reset / import round trip by hand.
+
+### Next, in the order that matters
+
+1. **The repo has no remote.** Every commit exists only on this laptop. For a
+   product being built for sale that is the largest single risk on the project,
+   and it is an hour's work at most to fix.
+2. **Check what else the Visual Studio template would have given us.** The
+   missing `app.manifest` cost a day of debugging. This project was hand-built
+   with the `dotnet` CLI, so other template files may be absent too.
+3. **Phase 5 leftovers**: auto-update (`.appinstaller`, needs hosting); the
+   manifest `Publisher` is still the placeholder `CN=RadioTranscriberTest` and
+   must match the real Azure Trusted Signing certificate subject; the version is
+   duplicated between `Package.appxmanifest` and the csproj and should be
+   generated from one place; the `mspdbcmf.exe` symbols warning; whether the
+   Windows App SDK's ONNX Runtime and DirectML (38 MB) can be excluded.
+4. **Phase 6**: licensing via Paddle or LemonSqueezy, trial mode, and the sales
+   page - whose system requirements must state a Vulkan-capable GPU.
