@@ -34,10 +34,7 @@ public sealed partial class MainWindow : Window
         Title = "Radio Transcriber";
         ExtendsContentIntoTitleBar = false;
 
-        // WinUI opens a small default window. This app shows a sidebar plus a
-        // row of stat cards, which needs real width to avoid wrapping on first
-        // launch. Sized to fit comfortably on a 1920x1080 display.
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1500, 950));
+        SetInitialSize();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         VersionText.Text = version is null ? "" : $"v{version.Major}.{version.Minor}";
@@ -57,6 +54,45 @@ public sealed partial class MainWindow : Window
 
         SetUpTray();
     }
+
+    /// <summary>
+    /// Opens the window at a comfortable size on whatever display it lands on.
+    /// </summary>
+    /// <remarks>
+    /// WinUI opens a small default window; this app shows a sidebar plus a row
+    /// of stat cards and needs real width to avoid wrapping on first launch.
+    ///
+    /// The size has to be converted, because AppWindow.Resize works in
+    /// physical pixels while 1500x950 describes the layout we want in
+    /// device-independent ones. Before the app declared DPI awareness the two
+    /// happened to coincide, since Windows was rendering everything at 96 DPI
+    /// and stretching it. Now that it does not, asking for 1500 pixels on a
+    /// 150% display would produce a window two thirds the intended size.
+    ///
+    /// Clamped to the work area as well: 1500x950 scaled up by 150% is larger
+    /// than a 1080p screen, and a first launch that opens off the bottom of
+    /// the display is worse than one that opens slightly small.
+    /// </remarks>
+    private void SetInitialSize()
+    {
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var scale = GetDpiForWindow(handle) / 96.0;
+
+        var width = (int)(1500 * scale);
+        var height = (int)(950 * scale);
+
+        var work = Microsoft.UI.Windowing.DisplayArea
+            .GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
+            .WorkArea;
+
+        width = Math.Min(width, (int)(work.Width * 0.95));
+        height = Math.Min(height, (int)(work.Height * 0.95));
+
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(width, height));
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hwnd);
 
     private TrayIcon? _tray;
 

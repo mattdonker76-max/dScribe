@@ -15,6 +15,11 @@
 
     <RootNamespace>RadioTranscriber.App</RootNamespace>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+
+    <!-- Declares per-monitor DPI awareness. See the comments in the file:
+         without it the app is DPI unaware and the mouse wheel stops working
+         on a second monitor. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <UseWinUI>true</UseWinUI>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
