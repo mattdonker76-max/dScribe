@@ -553,3 +553,59 @@ The failing path was proven fixed (`Cleared 1,445 transcriptions, 46 alerts,
 always-delete-audio wiring and the forced-audio backup path have only been
 compiled, not clicked. Matt should test `Back up first`, confirm the .zip
 contains audio, then clear and re-import.
+
+## 2026-08-12 (evening) - The app was DPI unaware
+
+Matt reported the mouse wheel scrolling nothing on his second monitor, while
+the laptop touchpad scrolled fine on both displays. That asymmetry is the whole
+diagnosis: touch panning goes through the compositor, but the wheel arrives as
+a window message addressed by pointer position.
+
+**Cause.** The project had no `app.manifest`. A process that does not declare
+DPI awareness is classified UNAWARE, so Windows renders it at 96 DPI,
+bitmap-stretches the output, and translates window and pointer coordinates
+between the app's imaginary space and the real one. On the second display that
+translation put the wheel messages outside the window. It was never a
+mixed-scaling problem - both displays here run at 150%; unaware is simply wrong
+everywhere and the second monitor is where it surfaced.
+
+The file is missing because this project was hand-built with the `dotnet` CLI.
+The Visual Studio WinUI template ships one, and VS is not installed here.
+**Worth checking whether anything else the template provides is also absent.**
+
+**Knock-on fix.** `AppWindow.Resize` works in physical pixels, while `1500x950`
+described the layout in device-independent ones. While the app was being
+stretched those coincided. Once it stopped being stretched, 1500 physical
+pixels on a 150% display gave a window two thirds the intended size, so the
+initial size is now scaled by the window's DPI and clamped to the work area.
+
+### Lesson: test where the bug is, not where the app opens
+
+Four full test runs concluded "works fine" before Matt pointed out that every
+run had opened the window on the laptop display. The harness never touched the
+monitor the bug was on. It now takes a `-Monitor` argument.
+
+Three separate false alarms came from the harness rather than the app, all of
+them coordinate-space errors:
+
+- Resizing the HWND from outside with `SetWindowPos` does not relayout the XAML
+  island. In that desynced state the wheel genuinely dies everywhere - a real
+  WinUI behaviour, but not a state a user can create.
+- UI Automation reports rectangles in physical pixels; a DPI-unaware script
+  drives the cursor in a virtualised space. Aiming at the centre of a reported
+  rectangle landed on the status bar or off the window edge.
+- UIA reports an element's *unclipped* bounds, so a ScrollViewer taller than the
+  window extends below it.
+
+Each of these produced a confident, wrong "WHEEL DOES NOTHING". What finally
+made the result trustworthy was an A/B on the same monitor with the same
+script: build without the manifest, dead on all seven pages; build with it,
+alive on all seven. **A UI test that cannot fail on demand is not evidence.**
+
+### Also found, not yet fixed
+
+`crash.log` shows three entries from today: pressing **Stop** while a file is
+mid-transcription throws `Cannot dispose while processing, please use
+DisposeAsync instead` from `TranscriptionEngine.Dispose` via
+`MonitoringService.Stop`. The engine is disposed synchronously while whisper is
+still running.
