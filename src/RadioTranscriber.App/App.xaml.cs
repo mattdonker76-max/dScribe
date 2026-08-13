@@ -88,6 +88,15 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Before anything else, and in particular before the database is
+        // opened. A second instance that got as far as opening the database
+        // would already be contending with the first for it.
+        if (!Services.SingleInstance.ClaimOrHandOver("Radio Transcriber"))
+        {
+            Exit();
+            return;
+        }
+
         Database = Database.Open();
         Repository = new TranscriptionRepository(Database);
 
