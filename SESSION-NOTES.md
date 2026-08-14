@@ -935,8 +935,11 @@ Matt also confirmed the backup / reset / import round trip by hand.
    with the `dotnet` CLI, so other template files may be absent too.
 2. **Phase 5 leftovers**: auto-update (`.appinstaller`, which can now be hosted
    from GitHub releases); the manifest `Publisher` is still the placeholder
-   `CN=RadioTranscriberTest` and must match the real Azure Trusted Signing
-   certificate subject; the version is duplicated between
+   `CN=RadioTranscriberTest` and must match the real **Certum** certificate
+   subject — *not* Azure Trusted Signing, which was ruled out on 2026-08-14
+   because it requires a US/Canada organisation with 3+ years of operating
+   history and Donker Cyber Works LLC was formed this month; the version is
+   duplicated between
    `Package.appxmanifest` and the csproj and should be generated from one place;
    the `mspdbcmf.exe` symbols warning; whether the Windows App SDK's ONNX
    Runtime and DirectML (38 MB) can be excluded.
