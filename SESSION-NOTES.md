@@ -680,6 +680,86 @@ which would have thrown away the only way to reproduce any of these bugs.
 
 ---
 
+## 2026-08-14 - Re-verified on a three-monitor, mixed-DPI setup
+
+Matt changed hardware: the laptop panel plus a **new 2560x1440 at 100%** and a
+2560x1600 at 150%. The primary is the laptop at 150%.
+
+| Display | Panel | Scaling | Position |
+|---|---|---|---|
+| DISPLAY1 | 2560x1600 laptop | 150% | (0,0), primary |
+| DISPLAY2 | 2560x1440 | **100%** | (-2560, 77) |
+| DISPLAY3 | 2560x1600 | 150% | (2560, 77) |
+
+This matters because the DPI fix was verified when **both** displays were at
+150%, which was explicitly not a mixed-scaling test - the app never had to
+change scale. A display at a different percentage means `WM_DPICHANGED` now
+fires, and handling it is the promise the app makes by declaring per-monitor
+awareness. That path had never run.
+
+**Result: it works.** The wheel scrolls on all seven pages on all three
+displays, after maximise, after restore, after the tray round trip, and after
+the window crosses a scaling boundary in both directions. The app rescales
+itself correctly on the crossing: 1500x950 <-> 2250x1425, exactly 1.5x.
+
+### The 100% display is blind to this bug
+
+The important finding, and a counter-intuitive one. A deliberately DPI-unaware
+control build **passed** almost every page on the 100% monitor. With no scaling
+mismatch there is nothing for Windows to translate, so an unaware app's
+coordinates are already correct.
+
+The same control build on a 150% display failed the rightmost test point on
+every page. The rightmost point goes first because an unaware process's
+coordinate error grows with distance from the window origin.
+
+So: **wheel testing on a 100% display proves nothing about DPI awareness.**
+Recorded in `tools/ui-tests/README.md`, since the natural instinct next time is
+to test on the newest monitor - which is the one that cannot see the fault.
+
+### A property override contaminated the Release build
+
+Publishing the control build with `-p:ApplicationManifest=<unaware>` wrote into
+the *shared* `obj\x64`. A subsequent ordinary `dotnet publish` did **not** undo
+it: MSBuild saw nothing newer and kept the contaminated manifest, so the real
+Release build silently stayed DPI-unaware. Caught only because `dpi-check.ps1`
+was run afterwards and reported `0 UNAWARE`.
+
+The fix is to delete `src\RadioTranscriber.App\obj\x64` and `bin\x64\Release`
+and republish. The lesson is stronger: **an A/B experiment can leave the good
+build broken, so re-verify the good build after running one.** This would
+otherwise have shipped the exact bug that cost a day to find.
+
+### Three harness faults found by reading before running
+
+Each would have produced a confident wrong answer on the new layout.
+
+- `wheel-pages.ps1` computed one global scale factor as
+  `UIA desktop width / SM_CXSCREEN`. `SM_CXSCREEN` is the *primary* width while
+  UIA's root can span the whole virtual desktop - across three monitors that
+  ratio is about 3, which would have divided every target coordinate by three
+  and reported DEAD everywhere. It is now 1, with a check that GetWindowRect
+  and UIA agree.
+- The same script **resized** the window despite its header saying it did not:
+  flags `0x0040` is `SWP_SHOWWINDOW`, not `SWP_NOSIZE`. It survived only
+  because every move crossed a DPI boundary and the relayout repaired the
+  damage. Two displays at matching scaling remove that rescue.
+- `dpi-check.ps1` reported every display as 96 DPI at 100% because the script
+  itself was DPI-unaware. It was wrong about the one thing it measures, and
+  wrong reassuringly - a mixed-DPI setup looked uniform.
+
+### Single-instance hand-over
+
+`SingleInstance.BringToFront` now retries `FindWindow` for up to 10 seconds
+instead of looking once, so a second launch that starts while the first is
+still building its window hands over instead of exiting silently.
+
+Worth being honest about: **no user-visible symptom was demonstrated for this.**
+The app always calls `_window.Activate()` on launch, so the winner of a
+cold-start race shows its window regardless. This is defensive robustness, not
+a proven fix. `single-instance-test.ps1` gained a case that launches two copies
+with no gap between them; it passes, but it also passes without the retry.
+
 ## Where things stand - 2026-08-13 (paused here)
 
 Everything is committed and the working tree is clean. The Release build at

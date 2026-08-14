@@ -16,6 +16,17 @@ using System.Text;
 
 public static class DpiProbe
 {
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+
+    // This script has to declare awareness before it asks anything about
+    // displays. An unaware process is told every monitor is 96 DPI at 100%
+    // scaling, and is handed virtualised sizes -- so the report would claim a
+    // 2560x1600 panel at 150% is a 1707x1067 panel at 100%, and a mixed-DPI
+    // setup would look uniform. That is the report being wrong about precisely
+    // the thing it exists to measure.
+    public static bool DeclareAware() { return SetProcessDpiAwarenessContext((IntPtr)(-4)); }
+
     [DllImport("shcore.dll")]
     public static extern int GetProcessDpiAwareness(IntPtr hprocess, out int awareness);
 
@@ -63,8 +74,21 @@ public static class DpiProbe
 }
 "@
 
+[DpiProbe]::DeclareAware() | Out-Null
+
 Write-Host "=== Monitors ==="
 foreach ($m in [DpiProbe]::Monitors()) { Write-Host "  $m" }
+
+# The app is only correct on a display whose scaling is not 100%. A DPI-unaware
+# build behaves identically to a correct one at 100%, because there is nothing
+# to translate -- so a pass there is not evidence of anything. Say so, rather
+# than letting a future run draw comfort from the wrong display.
+$scaled = @([DpiProbe]::Monitors() | Where-Object { $_ -notmatch "= 100% scaling" })
+if ($scaled.Count -eq 0) {
+    Write-Host ""
+    Write-Host "  NOTE: every display is at 100% scaling. Wheel tests cannot detect a"
+    Write-Host "        DPI-awareness regression on this setup -- use a scaled display."
+}
 
 Write-Host ""
 Write-Host "=== Process DPI awareness ==="

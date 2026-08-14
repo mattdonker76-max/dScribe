@@ -10,8 +10,15 @@
 param(
     [string]$Exe = "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe",
 
-    # Which display to test on, 1 being the primary. The reported fault is on
-    # the second monitor, so a pass on display 1 says nothing about it.
+    # Which display to test on. The numbering is EnumDisplayMonitors order,
+    # which is not the numbering Windows Settings shows -- the script prints
+    # every display with its position and scaling before it starts, so read
+    # that list and pick from it rather than guessing.
+    #
+    # A pass on one display says nothing about the others. That is not caution:
+    # four consecutive runs concluded "works fine" while testing the display
+    # the bug was not on. Scaling matters most of all, because a display at a
+    # different percentage than the one before it exercises WM_DPICHANGED.
     [int]$Monitor = 1
 )
 
@@ -117,25 +124,50 @@ if ($Monitor -gt $mons.Count) { Write-Host "no such display"; Stop-Process -Id $
 $m = $mons[$Monitor - 1]
 Write-Host ("Testing on display {0}" -f $Monitor)
 
-# Fit the window inside the target display, then move it there. Crossing a
-# scaling boundary raises WM_DPICHANGED, and handling that correctly is exactly
-# what is being tested, so give it a moment to settle afterwards.
-$wr = New-Object T.Win+RC
-[T.Win]::GetWindowRect($hwnd, [ref]$wr) | Out-Null
-$ww = [Math]::Min($wr.Right - $wr.Left, [int]($m[2] * 0.92))
-$wh = [Math]::Min($wr.Bottom - $wr.Top, [int]($m[3] * 0.92))
-
-[T.Win]::SetWindowPos($hwnd, [IntPtr](-1), $m[0] + 20, $m[1] + 20, $ww, $wh, 0x0040) | Out-Null
+# Move the window to the target display -- move only, never resize.
+#
+# SWP_NOSIZE is not optional. Resizing the HWND from outside leaves the XAML
+# island laid out at the old size, and in that state the wheel genuinely does
+# nothing anywhere: a real WinUI behaviour, but not one a user can reach, so it
+# is a harness fault reported as an app bug. This previously passed a width and
+# height and got away with it only because every move crossed a scaling
+# boundary, and the WM_DPICHANGED relayout hid the damage. With two displays at
+# the same scale there is no such rescue.
+#
+# If the window is too big for the target display the app is free to rescale it
+# itself on WM_DPICHANGED -- doing that correctly is part of what is under test.
+$SWP_NOSIZE = 0x0001
+$SWP_SHOWWINDOW = 0x0040
+[T.Win]::SetWindowPos($hwnd, [IntPtr](-1), $m[0] + 20, $m[1] + 20, 0, 0,
+                      $SWP_NOSIZE -bor $SWP_SHOWWINDOW) | Out-Null
 [T.Win]::SetForegroundWindow($hwnd) | Out-Null
 Start-Sleep -Seconds 3
 
 $old = New-Object T.Win+PT
 [T.Win]::GetCursorPos([ref]$old) | Out-Null
 
-$desktop = $AE::RootElement.Current.BoundingRectangle
-$scale = $desktop.Width / [T.Win]::GetSystemMetrics(0)   # SM_CXSCREEN
-Write-Host ("screen: UIA {0}px, virtualised {1}px -> scale {2}" -f `
-    [int]$desktop.Width, [T.Win]::GetSystemMetrics(0), $scale)
+# Both coordinate spaces are physical pixels, because this process declared
+# PER_MONITOR_AWARE_V2 above, so no conversion is needed and the factor is 1.
+#
+# It used to be derived as (UIA desktop width / SM_CXSCREEN). That is unsound
+# with more than one display: SM_CXSCREEN is the *primary* display's width,
+# while UIA's root rectangle can span the whole virtual desktop. Across three
+# monitors that ratio is about 3, and dividing every target coordinate by three
+# puts the pointer nowhere near the window -- every page would report DEAD.
+$scale = 1.0
+
+# Verify rather than assume, since a silent mismatch is exactly what produced
+# the earlier false failures. GetWindowRect is unambiguously physical pixels,
+# so UIA's rectangle for the same window must agree with it.
+$wr = New-Object T.Win+RC
+[T.Win]::GetWindowRect($hwnd, [ref]$wr) | Out-Null
+$uiaW = $win.Current.BoundingRectangle.Width
+$rawW = $wr.Right - $wr.Left
+Write-Host ("coordinate spaces: GetWindowRect {0}px, UIA {1}px" -f $rawW, [int]$uiaW)
+if ([Math]::Abs($uiaW - $rawW) -gt 4) {
+    Write-Host ("  WARNING: the two disagree by {0}px. Results below are not trustworthy." -f `
+        [int][Math]::Abs($uiaW - $rawW))
+}
 
 function Test-Wheel($label) {
     $scrollCond = New-Object System.Windows.Automation.PropertyCondition($AE::IsScrollPatternAvailableProperty, $true)
@@ -145,6 +177,18 @@ function Test-Wheel($label) {
     foreach ($e in $found) {
         $p = $e.GetCurrentPattern($SP::Pattern)
         $r = $e.Current.BoundingRectangle
+
+        # UIA reports an offscreen or collapsed element as an infinite
+        # rectangle. Printing one throws, and worse, its area beats every real
+        # candidate -- so if such an element were ever scrollable it would be
+        # picked as the target and the wheel would be aimed at nothing.
+        # Only formatting order kept that from happening.
+        if ([double]::IsInfinity($r.Width) -or [double]::IsInfinity($r.Height) -or
+            [double]::IsNaN($r.Width) -or [double]::IsNaN($r.Height)) {
+            Write-Host ("               candidate {0,-22} offscreen (infinite bounds) - skipped" -f `
+                $e.Current.ControlType.ProgrammaticName.Replace("ControlType.", ""))
+            continue
+        }
         Write-Host ("               candidate {0,-22} rect {1},{2} {3}x{4} vScrollable={5} viewSize={6:F1}" -f `
             $e.Current.ControlType.ProgrammaticName.Replace("ControlType.", ""),
             [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height,
@@ -163,11 +207,10 @@ function Test-Wheel($label) {
     # the window sticks out below it. Aiming at the centre of that rect lands
     # on the desktop or the status bar and proves nothing. Clip to what is
     # actually visible, and keep clear of the status bar along the bottom.
-    # Two coordinate spaces are in play. UI Automation reports real pixels,
-    # while SetCursorPos in a DPI-unaware process works in the virtualised
-    # space Windows invents for it. On a 150% display that is a 1.5x error,
-    # which puts every click and wheel outside the window. Derive the factor
-    # from the screen: UIA's desktop size against the virtualised one.
+    #
+    # $scale is 1 -- see the note where it is set. The divisions are kept so
+    # the conversion has one obvious place to live if a future setup ever needs
+    # it again.
     $r = New-Object System.Windows.Rect ($r.X / $scale), ($r.Y / $scale), ($r.Width / $scale), ($r.Height / $scale)
 
     $w = $win.Current.BoundingRectangle
@@ -243,6 +286,51 @@ Start-Sleep -Seconds 2
 [T.Win]::SetForegroundWindow($hwnd) | Out-Null
 Start-Sleep -Seconds 2
 Test-Wheel "From tray"
+
+# Dragging the window onto a display with different scaling raises
+# WM_DPICHANGED, and the app has to relayout at the new scale by itself -- that
+# is the promise it makes by declaring per-monitor awareness in app.manifest.
+# Until a display at a different percentage existed, this path had never run.
+$other = $null
+for ($i = 0; $i -lt $mons.Count; $i++) {
+    if ($mons[$i][4] -ne $m[4]) { $other = $i; break }
+}
+
+if ($null -eq $other) {
+    Write-Host ""
+    Write-Host "=== no display at a different scaling: skipping the DPI change test ==="
+    Write-Host "  Every display is at $([int]($m[4] / 96 * 100))%, so WM_DPICHANGED never fires."
+    Write-Host "  This is NOT a pass -- the rescale path was not exercised at all."
+} else {
+    $o = $mons[$other]
+    Write-Host ""
+    Write-Host ("=== after moving from {0}% to {1}% scaling ===" -f `
+        [int]($m[4] / 96 * 100), [int]($o[4] / 96 * 100))
+
+    [T.Win]::SetWindowPos($hwnd, [IntPtr](-1), $o[0] + 20, $o[1] + 20, 0, 0,
+                          $SWP_NOSIZE -bor $SWP_SHOWWINDOW) | Out-Null
+    [T.Win]::SetForegroundWindow($hwnd) | Out-Null
+    Start-Sleep -Seconds 3
+
+    # The app is expected to have resized itself in response. Report it either
+    # way: a window that did not change size across a 150%-to-100% move has
+    # probably not handled the message, even if the wheel still works.
+    $after = New-Object T.Win+RC
+    [T.Win]::GetWindowRect($hwnd, [ref]$after) | Out-Null
+    Write-Host ("  window {0}x{1} before, {2}x{3} after" -f `
+        $rawW, ($wr.Bottom - $wr.Top), ($after.Right - $after.Left), ($after.Bottom - $after.Top))
+
+    Test-Wheel "After DPI change"
+
+    # And back again, because the return trip is a separate relayout.
+    Write-Host ""
+    Write-Host ("=== after moving back to {0}% scaling ===" -f [int]($m[4] / 96 * 100))
+    [T.Win]::SetWindowPos($hwnd, [IntPtr](-1), $m[0] + 20, $m[1] + 20, 0, 0,
+                          $SWP_NOSIZE -bor $SWP_SHOWWINDOW) | Out-Null
+    [T.Win]::SetForegroundWindow($hwnd) | Out-Null
+    Start-Sleep -Seconds 3
+    Test-Wheel "Back again"
+}
 
 [T.Win]::SetCursorPos($old.X, $old.Y) | Out-Null
 try { Stop-Process -Id $proc.Id -Force -ErrorAction Stop } catch {}

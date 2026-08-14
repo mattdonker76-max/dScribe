@@ -17,7 +17,7 @@ repeatedly. Do not start one while doing something else on the machine.
 
 | Script | Proves |
 |---|---|
-| `wheel-pages.ps1` | Mouse wheel scrolls every page. Takes `-Monitor N`. |
+| `wheel-pages.ps1` | Mouse wheel scrolls every page, and still does after the window crosses a scaling boundary. Takes `-Monitor N`. |
 | `wheel-transcripts.ps1` | Wheel works aimed at a real transcript card, not a computed point. |
 | `stop-test.ps1` | Stopping mid-transcription does not throw or kill the app. |
 | `single-instance-test.ps1` | A second launch hands over to the running instance instead of starting a rival. |
@@ -27,6 +27,59 @@ repeatedly. Do not start one while doing something else on the machine.
 `dpi-check.ps1` is worth running after **every** Release build. Awareness comes
 from `app.manifest`, and losing it silently breaks mouse input on secondary
 monitors while everything still looks fine on the primary.
+
+## Choosing a display to test on
+
+Two rules, and the second one is not obvious.
+
+1. **Test on the display the fault was reported on.** Four consecutive runs
+   once concluded "works fine" while testing the display the bug was not on.
+2. **A 100% display cannot detect a DPI-awareness regression.** Verified by
+   experiment on 2026-08-14: a deliberately DPI-unaware build passed almost
+   every page on a 100% monitor, because with no scaling mismatch there is
+   nothing for Windows to translate and the coordinates are already correct.
+   The same build on a 150% display failed on every page. Pick a scaled
+   display, or the run proves nothing.
+
+The current machine is laptop 2560x1600 @150% (primary), a 2560x1440 @100%,
+and a 2560x1600 @150%. `dpi-check.ps1` prints the live layout; the numbering
+`-Monitor` uses is `EnumDisplayMonitors` order, not the numbering in Windows
+Settings.
+
+## Proving the wheel test can still fail
+
+The negative control is a build with DPI awareness removed. Recreate it with a
+manifest whose `<dpiAware>` is `false` and no `<dpiAwareness>` element:
+
+```
+dotnet publish src\RadioTranscriber.App\RadioTranscriber.App.csproj `
+  -c Release -r win-x64 -p:Platform=x64 `
+  -p:ApplicationManifest=<path>\unaware.manifest -o <scratch>\unaware-build
+```
+
+Confirm it really is unaware with `dpi-check.ps1 -Exe <scratch>\unaware-build\...`
+— it must report `0 UNAWARE`. Do not infer it from the manifest file: searching
+the exe for the manifest text finds nothing, because the manifest lives in a
+binary resource. `GetProcessDpiAwareness` is the only honest answer.
+
+Expected result on a 150% display, which is what makes it a usable control:
+
+| Build | Display at 150% |
+|---|---|
+| Aware (shipping) | WORKS at all three points, every page |
+| Unaware (control) | DEAD at the rightmost point, every page |
+
+The rightmost point fails first because an unaware process's coordinate error
+grows with distance from the window origin, so the far edge leaves the real
+window before the middle does.
+
+> **Then rebuild Release properly, and check it.** Overriding
+> `ApplicationManifest` writes into the *shared* `obj\x64` output. A later
+> ordinary `dotnet publish` does **not** undo it — MSBuild sees nothing newer
+> and keeps the contaminated manifest, so the Release build silently stays
+> unaware. This actually happened. Delete `src\RadioTranscriber.App\obj\x64`
+> and `bin\x64\Release`, republish, and re-run `dpi-check.ps1` until it says
+> `2 Per-monitor aware`.
 
 ## Traps these scripts already hit
 
@@ -53,6 +106,23 @@ script says the app is broken, suspect this list first.
   an exception coming back out of the UIA `Invoke` call, not as a crash log
   entry or a dead process. A test checking only "did the app exit" passed the
   broken build.
+- **A diagnostic script must declare DPI awareness before it measures DPI.**
+  `dpi-check.ps1` reported all three displays as 96 DPI at 100% scaling and
+  gave virtualised sizes for two of them, because the script itself was
+  unaware. It was wrong about exactly the thing it exists to measure, and it
+  was wrong in the reassuring direction — a mixed-DPI setup looked uniform.
+- **`wheel-pages.ps1` used to resize the window** despite its own header saying
+  it did not: it passed a width and height with flags `0x0040`
+  (`SWP_SHOWWINDOW`), not `SWP_NOSIZE`. It got away with it only because every
+  move crossed a scaling boundary, and the `WM_DPICHANGED` relayout repaired
+  the damage before anything was measured. With two displays at the same
+  scaling there is no such rescue. It now passes `SWP_NOSIZE` and moves only.
+- **UIA reports offscreen elements as infinite rectangles.** Formatting one
+  throws, and its computed area beats every real candidate — so a scrollable
+  element with infinite bounds would be chosen as the target and the wheel
+  aimed at nothing. Only the order of the format string and the area
+  comparison kept that from happening. Such elements are now skipped
+  explicitly.
 
 ## Rule
 

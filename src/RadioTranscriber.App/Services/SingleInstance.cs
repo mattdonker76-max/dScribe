@@ -66,7 +66,7 @@ public static class SingleInstance
     /// </remarks>
     private static void BringToFront(string windowTitle)
     {
-        var existing = FindWindow(null, windowTitle);
+        var existing = WaitForWindow(windowTitle);
         if (existing == 0) return;
 
         const int SW_SHOW = 5, SW_RESTORE = 9;
@@ -75,6 +75,41 @@ public static class SingleInstance
         else ShowWindow(existing, SW_SHOW);
 
         SetForegroundWindow(existing);
+    }
+
+    // How long to keep looking for the first instance's window, and how often.
+    private const int HandOverTimeoutMs = 10_000;
+    private const int PollIntervalMs = 100;
+
+    /// <summary>
+    /// Looks for the window, retrying until it appears or the timeout expires.
+    /// Returns 0 if it never appears.
+    /// </summary>
+    /// <remarks>
+    /// The retry is the point. Double-clicking the icon twice in quick
+    /// succession starts the second process while the first is still loading
+    /// XAML and opening the database, so it has claimed the mutex but has no
+    /// window yet. A single FindWindow finds nothing, and the second process
+    /// exits without doing anything -- so from the user's side the app simply
+    /// ignored them, which looks broken.
+    ///
+    /// Blocking here is safe: this process is on its way out and has no window
+    /// of its own to keep responsive. Ten seconds is deliberately generous,
+    /// covering a slow cold start. If it does expire the first instance is
+    /// wedged rather than merely slow, and nothing this process can do would
+    /// help anyway.
+    /// </remarks>
+    private static nint WaitForWindow(string windowTitle)
+    {
+        var deadline = Environment.TickCount64 + HandOverTimeoutMs;
+
+        while (true)
+        {
+            var hwnd = FindWindow(null, windowTitle);
+            if (hwnd != 0) return hwnd;
+            if (Environment.TickCount64 >= deadline) return 0;
+            Thread.Sleep(PollIntervalMs);
+        }
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

@@ -56,4 +56,27 @@ Write-Host ("  after third launch : {0} process(es)  third exited={1}" -f $n, $t
 Write-Host ("  first window restored to visible: {0}" -f $visible)
 Write-Host ("  {0}" -f $(if ($n -eq 1 -and $third.HasExited -and $visible) { "PASS" } else { "FAIL" }))
 
+Write-Host ""
+Write-Host "=== Case 3: two launches racing at cold start ==="
+Write-Host "  Cases 1 and 2 leave 8 seconds between launches, so the second one"
+Write-Host "  always finds a window already built. This case starts both at once,"
+Write-Host "  which is what double-clicking the icon twice does: the loser claims"
+Write-Host "  the mutex before the winner has created its window."
+Get-Process -Name "RadioTranscriber.App" -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 3
+
+$a = Start-Process -FilePath $Exe -PassThru
+$b = Start-Process -FilePath $Exe -PassThru   # no gap -- that is the point
+Start-Sleep -Seconds 15
+
+$n = Count-Apps
+$hwnd3 = [T.Si]::FindWindow([IntPtr]::Zero, "Radio Transcriber")
+$visible = if ($hwnd3 -ne 0) { [T.Si]::IsWindowVisible($hwnd3) } else { $false }
+$fg = [T.Si]::GetForegroundWindow()
+Write-Host ("  surviving process(es): {0}" -f $n)
+Write-Host ("  window found : {0}" -f $hwnd3)
+Write-Host ("  window visible : {0}" -f $visible)
+Write-Host ("  window in front: {0}" -f ($fg -eq $hwnd3))
+Write-Host ("  {0}" -f $(if ($n -eq 1 -and $hwnd3 -ne 0 -and $visible -and $fg -eq $hwnd3) { "PASS" } else { "FAIL" }))
+
 Get-Process -Name "RadioTranscriber.App" -ErrorAction SilentlyContinue | Stop-Process -Force
