@@ -79,6 +79,12 @@
 
                 <muxc:NavigationViewItemSeparator />
 
+                <muxc:NavigationViewItem Content="Transcribe Files" Tag="files">
+                    <muxc:NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8E5;" />
+                    </muxc:NavigationViewItem.Icon>
+                </muxc:NavigationViewItem>
+
                 <muxc:NavigationViewItem Content="Settings" Tag="settings">
                     <muxc:NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE713;" />

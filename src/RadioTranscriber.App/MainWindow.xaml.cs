@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         ["statistics"] = typeof(StatisticsPage),
         ["talkgroups"] = typeof(TalkgroupsPage),
         ["logbook"] = typeof(LogbookPage),
+        ["files"] = typeof(TranscribeFilesPage),
         ["settings"] = typeof(SettingsPage),
     };
 

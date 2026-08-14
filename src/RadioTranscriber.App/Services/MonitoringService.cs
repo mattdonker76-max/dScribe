@@ -36,6 +36,27 @@ public sealed class MonitoringService
     public bool IsRunning { get; private set; }
     public string? LoadedModel { get; private set; }
 
+    /// <summary>
+    /// The loaded engine, or null when monitoring is not running.
+    /// </summary>
+    /// <remarks>
+    /// Exposed so hand-picked files can be transcribed on the engine that is
+    /// already loaded rather than loading the model a second time -- another
+    /// copy means another one to two gigabytes on the GPU and several seconds
+    /// of waiting, for no benefit.
+    ///
+    /// Sharing measured safe: twenty-four clips run concurrently through one
+    /// engine produced no crash, no empty results, and no clip timing out
+    /// while it waited. The borrower still transcribes its own files one at a
+    /// time, so the most this ever adds is a second clip alongside live
+    /// traffic -- which is also why a batch can slow a live call down, and why
+    /// the page that borrows this says so before it starts.
+    ///
+    /// Borrowers must not dispose it. It belongs to this service and goes away
+    /// with <see cref="StopAsync"/>.
+    /// </remarks>
+    public TranscriptionEngine? Engine => _engine;
+
     /// <summary>Raised on the UI thread for each processed recording.</summary>
     public event Action<ProcessedRecording>? Processed;
 

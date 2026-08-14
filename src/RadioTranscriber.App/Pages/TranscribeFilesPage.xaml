@@ -1,0 +1,98 @@
+<Page
+    x:Class="RadioTranscriber.App.Pages.TranscribeFilesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{StaticResource WindowBackgroundBrush}">
+
+    <Grid Padding="28,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0">
+            <TextBlock Text="Transcribe Files" Style="{StaticResource PageTitleStyle}" />
+            <TextBlock Style="{StaticResource PageSubtitleStyle}"
+                       Text="Transcribe recordings you choose yourself, without adding them to your call log." />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}" Margin="0,0,0,16">
+            <StackPanel Spacing="10">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="ChooseButton"
+                            Content="Choose files..."
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Click="OnChooseFilesClick" />
+
+                    <Button x:Name="CancelButton"
+                            Content="Cancel"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            IsEnabled="False"
+                            Click="OnCancelClick" />
+
+                    <ProgressRing x:Name="Busy"
+                                  IsActive="False"
+                                  Width="20" Height="20"
+                                  VerticalAlignment="Center" />
+
+                    <TextBlock x:Name="StatusText"
+                               Style="{StaticResource MetaTextStyle}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+
+                <!-- Only shown while monitoring is running. Sharing one loaded
+                     model is far better than loading a second copy, but the
+                     consequence is visible, so it is stated rather than left
+                     to be discovered. -->
+                <TextBlock x:Name="MonitoringWarning"
+                           Style="{StaticResource MetaTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="Collapsed"
+                           Text="Monitoring is running. These files share the loaded model with live traffic, one at a time, so a call arriving mid-batch waits its turn." />
+
+                <TextBlock Style="{StaticResource MetaTextStyle}"
+                           TextWrapping="Wrap"
+                           Text="Your files are read where they are — nothing is moved, renamed or deleted, and nothing is written to the database. Results live on this page until you leave it, so copy anything you want to keep." />
+            </StackPanel>
+        </Border>
+
+        <!-- One card holding the whole run, so it can be selected and copied
+             in a single gesture. -->
+        <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock x:Name="ResultHeader" Grid.Column="0"
+                               Style="{StaticResource SectionHeaderStyle}"
+                               Text="Transcript"
+                               VerticalAlignment="Center" />
+
+                    <Button x:Name="CopyButton" Grid.Column="1"
+                            Content="Copy"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            IsEnabled="False"
+                            Click="OnCopyClick" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <TextBlock x:Name="OutputText"
+                               IsTextSelectionEnabled="True"
+                               TextWrapping="Wrap"
+                               Style="{StaticResource TranscriptTextStyle}"
+                               Text="Choose one or more .wav or .mp3 files to transcribe them." />
+                </ScrollViewer>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>

@@ -907,6 +907,75 @@ That has caught real bugs, but it does not scale and none of it runs on a
 rebuild. Adding a test project is an architectural decision (which framework,
 what to cover first) and is worth deciding before Phase 6 rather than after.
 
+## 2026-08-14 (later still) - Transcribe Files page
+
+Transcribe recordings picked by hand: an archive, a clip someone sent, anything
+not sitting in the watched folder. One or many files, one combined card, a Copy
+button.
+
+Matt's decisions: **nothing is saved to the database** (so call counts, airtime,
+statistics and the digest are untouched -- a handful of archived clips must not
+look like traffic that happened today), and when monitoring is running the
+files **share the loaded model** rather than loading a second copy, with the
+page saying so because a live call can wait behind a batch.
+
+Nothing is moved, renamed or deleted either. `ProcessingPipeline` is built with
+`folders: null`, which is precisely what that option exists for, and the check
+below asserts the files are byte-identical afterwards.
+
+### The engine gate I added, measured, and removed
+
+Worth recording because the reasoning was wrong in an instructive way.
+
+Sharing one engine between the watcher and this page seemed to need
+serialisation -- the processor holds native state, so surely two clips at once
+would break it. A `SemaphoreSlim` went in, with a careful note about acquiring
+it *before* starting the watchdog.
+
+Then it was measured. Twenty-four clips run concurrently through one engine:
+
+| | Total |
+|---|---|
+| No gate | **36.5s** |
+| With the gate | 43.3s |
+
+No crash either way, no empty results, and no clip timing out while it waited.
+The gate cost 19% and prevented nothing demonstrable, so it is gone. The
+comment explaining why lives in `TranscriptionEngine` so it is not reinvented.
+
+The trap that made it look attractive is real and is recorded there too: the
+watchdog is a budget of 4x the clip's own length, so **anything that makes a
+clip wait must happen before that clock starts**. Queue behind a gate afterwards
+and a clip can time out having never been handed to Whisper, coming back empty
+and flagged "rough" -- indistinguishable from one Whisper genuinely choked on.
+
+Two harness lessons came out of chasing this:
+
+- **Calling an async method twice in a row does not run it twice at once.** It
+  runs synchronously up to its first real await, so the first call got deep
+  into inference before the second was entered. That version of the check
+  passed with the gate removed, which is the definition of proving nothing.
+  Both calls now go through `Task.Run` and a release barrier.
+- **Clip length matters as much as queue length.** A long clip's watchdog is 4x
+  its own duration, generous enough to outlast any realistic queue, so a batch
+  of long clips can never starve. The 30 second floor only binds on short
+  clips -- which is what radio traffic mostly is.
+
+### Verified
+
+Against copies in a temp folder, never the real recordings, since a bug that
+moves files must not be able to reach anything that matters:
+
+- every file transcribed, real speech out
+- no file disappeared, appeared, or changed size or timestamp
+- no `Transcribed` or `Failed` subfolders created
+- 24 concurrent clips through one engine, none starved
+
+The page navigates and renders with Cancel and Copy correctly disabled until
+there is something to cancel or copy. **The file picker itself is not
+automated** -- choosing files, watching progress and pressing Copy still needs
+a human, so that is the part to try by hand.
+
 ## Where things stand - 2026-08-13 (paused here)
 
 Everything is committed and the working tree is clean. The Release build at

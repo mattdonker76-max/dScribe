@@ -46,6 +46,24 @@ public sealed class TranscriptionEngine : IDisposable, IAsyncDisposable
     private readonly WhisperFactory _factory;
     private readonly WhisperProcessor _processor;
 
+    // One engine can be shared by several callers -- the folder watcher and the
+    // Transcribe Files page both use one, rather than loading the model twice
+    // and spending another one to two gigabytes of GPU memory on the copy.
+    //
+    // A semaphore serialising clips here was tried and removed. It was added on
+    // the assumption that the processor could not handle two clips at once;
+    // measurement said otherwise. Twenty-four clips run concurrently through
+    // one engine took 36.5s unserialised and 43.3s with the gate, with no
+    // crash, no empty results and no clip timing out while it waited. The gate
+    // cost 19% and prevented nothing that could be demonstrated.
+    //
+    // If a reason to serialise ever does turn up, note the trap that made the
+    // gate look attractive: the watchdog below is a budget of 4x the clip's own
+    // length, so anything that makes a clip WAIT must happen before that clock
+    // starts. Queue behind a gate afterwards and a clip can time out having
+    // never been handed to Whisper at all, coming back empty and flagged
+    // "rough" -- indistinguishable from one Whisper genuinely choked on.
+
     /// <summary>How long the model took to load. Paid once at startup.</summary>
     public TimeSpan ModelLoadTime { get; }
 
@@ -166,44 +184,46 @@ public sealed class TranscriptionEngine : IDisposable, IAsyncDisposable
         TimeSpan originalDuration,
         CancellationToken outerToken = default)
     {
-        var limit = TimeSpan.FromSeconds(Math.Max(30.0, originalDuration.TotalSeconds * 4.0));
-
-        // A CancellationToken is C#'s standard way to ask a long-running
-        // operation to stop. Linking the two means this is cancelled either by
-        // our timeout or by the caller, whichever happens first.
-        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(outerToken);
-        watchdog.CancelAfter(limit);
-
-        // StringBuilder is the efficient way to assemble a string in a loop;
-        // repeatedly using "+" would allocate a new string every time.
-        var text = new StringBuilder();
-        var segments = 0;
-        var rough = false;
-
-        var sw = Stopwatch.StartNew();
-        try
         {
-            // "await foreach" consumes results as they arrive rather than
-            // waiting for all of them, so segments stream in as Whisper decodes
-            // them. In the finished app this is what will let transcripts
-            // appear progressively instead of all at once.
-            await foreach (var segment in _processor.ProcessAsync(samples, watchdog.Token))
+            var limit = TimeSpan.FromSeconds(Math.Max(30.0, originalDuration.TotalSeconds * 4.0));
+
+            // A CancellationToken is C#'s standard way to ask a long-running
+            // operation to stop. Linking the two means this is cancelled either
+            // by our timeout or by the caller, whichever happens first.
+            using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(outerToken);
+            watchdog.CancelAfter(limit);
+
+            // StringBuilder is the efficient way to assemble a string in a loop;
+            // repeatedly using "+" would allocate a new string every time.
+            var text = new StringBuilder();
+            var segments = 0;
+            var rough = false;
+
+            var sw = Stopwatch.StartNew();
+            try
             {
-                text.Append(segment.Text);
-                segments++;
+                // "await foreach" consumes results as they arrive rather than
+                // waiting for all of them, so segments stream in as Whisper
+                // decodes them. In the finished app this is what will let
+                // transcripts appear progressively instead of all at once.
+                await foreach (var segment in _processor.ProcessAsync(samples, watchdog.Token))
+                {
+                    text.Append(segment.Text);
+                    segments++;
+                }
             }
-        }
-        // The "when" clause filters which exceptions this catch handles. Here it
-        // distinguishes our watchdog firing (which we handle by flagging the
-        // result) from the caller cancelling (which should propagate as a real
-        // cancellation, so we let it through).
-        catch (OperationCanceledException) when (!outerToken.IsCancellationRequested)
-        {
-            rough = true;
-        }
-        sw.Stop();
+            // The "when" clause filters which exceptions this catch handles.
+            // Here it distinguishes our watchdog firing (which we handle by
+            // flagging the result) from the caller cancelling (which should
+            // propagate as a real cancellation, so we let it through).
+            catch (OperationCanceledException) when (!outerToken.IsCancellationRequested)
+            {
+                rough = true;
+            }
+            sw.Stop();
 
-        return new TranscriptionResult(text.ToString().Trim(), segments, rough, sw.Elapsed);
+            return new TranscriptionResult(text.ToString().Trim(), segments, rough, sw.Elapsed);
+        }
     }
 
     /// <summary>
