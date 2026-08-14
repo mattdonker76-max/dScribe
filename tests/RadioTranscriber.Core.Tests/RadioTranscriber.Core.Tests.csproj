@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Automated tests for the engine.
+
+    Deliberately tests Core only, not the WinUI app. Core is where the logic
+    lives and it has no window, no GPU and no user, so these run in seconds on
+    any machine. The app's behaviour - windows, monitors, mouse input - is
+    covered by the scripts in tools/ui-tests, which drive the real thing.
+    The two are complements: neither can do the other's job.
+
+    Never referenced by the app, so nothing here ships in the MSIX.
+
+    xUnit rather than NUnit or MSTest: it is the most common choice in .NET,
+    needs no tooling beyond "dotnet test", and is Apache 2.0, which satisfies
+    the no-GPL rule in CLAUDE.md.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+
+    <!-- Lets a test report "skipped" at runtime rather than passing.
+         The audio tests need real recordings, which cannot go in git, so on a
+         machine without them the honest result is skipped: a silent pass would
+         claim coverage that did not run. -->
+    <PackageReference Include="Xunit.SkippableFact" Version="1.4.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\RadioTranscriber.Core\RadioTranscriber.Core.csproj" />
+  </ItemGroup>
+
+</Project>

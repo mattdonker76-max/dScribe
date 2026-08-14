@@ -976,6 +976,59 @@ there is something to cancel or copy. **The file picker itself is not
 automated** -- choosing files, watching progress and pressing Copy still needs
 a human, so that is the part to try by hand.
 
+## 2026-08-14 - The project has automated tests
+
+`dotnet test` — 48 tests, under half a second. See `tests/README.md`.
+
+They cover **Core only**, and that is deliberate. Core has no window, no GPU and
+no user, so its logic runs anywhere in milliseconds. The app's behaviour needs
+the real thing, which is what `tools/ui-tests` already does. The two are
+complements: neither can do the other's job, and the scripts stay.
+
+Nothing here ships — the test project is never referenced by the app.
+
+### It found a real bug on the first run
+
+Thirteen of forty real recordings came back flagged as truncated decodes. Every
+one was short by **exactly 0.033 s** regardless of clip length, which is the
+tell: 528 samples, the MPEG encoder delay, correctly discarded as padding.
+
+The decoding was fine. The **canary was wrong.** A flat 2% tolerance fires on
+short clips — 33 ms is 2.2% of a 1.5 s recording but 7.6% of a 0.4 s one — and
+radio traffic is mostly short transmissions, so it was crying wolf on about a
+third of everything. `AudioPipeline` now allows a percentage *or* a fixed
+100 ms, whichever is larger. A real truncation of the kind it guards against
+loses far more: the Python VBR bug produced 15.4 s of a 23.8 s file.
+
+Only the benchmark CLI consumes that flag today, printing "TRUNCATED DECODE", so
+nothing user-facing was affected — but it would have been the moment anyone
+wired it to a warning.
+
+### Recordings stay out of git
+
+The audio tests need real MP3s, which are Matt's own traffic and not ours to
+redistribute. Tests that need them **skip** rather than pass, and skips are
+visible in the summary (`Skipped: 3`). A silent pass would claim the VBR guard
+had been checked when it never ran.
+
+Found automatically under `Radio-Data`; override with `RT_SAMPLE_AUDIO`.
+
+### New dependency, flagged per the licence rule
+
+`Xunit.SkippableFact` is **MS-PL**, not MIT/BSD/Apache. Flagged because
+CLAUDE.md requires it. Mitigating facts: it is permissive and OSI-approved, it
+is test-only, and it is never referenced by the app so it is never distributed
+at all. It exists to make the skip above visible instead of silent. **Matt's
+call whether to keep it.**
+
+xUnit itself is Apache 2.0 and fine.
+
+### Suggested addition to CLAUDE.md
+
+Not made unilaterally, since that file is Matt's: a line under the architecture
+section recording that tests live in `tests/RadioTranscriber.Core.Tests`, run
+with `dotnet test`, and cover Core only.
+
 ## Where things stand - 2026-08-13 (paused here)
 
 Everything is committed and the working tree is clean. The Release build at

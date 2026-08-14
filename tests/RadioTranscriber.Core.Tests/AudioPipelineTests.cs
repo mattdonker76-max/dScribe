@@ -1,0 +1,202 @@
+// ---------------------------------------------------------------------------
+// AudioPipelineTests.cs
+//
+// The most valuable tests in the project, because they guard the worst bug the
+// Python version ever had: VBR MP3s decoding short and silently. libsndfile
+// estimated the length from the first frame's bitrate, so a file recorded at a
+// varying bitrate lost its tail, and nothing anywhere said so -- the transcript
+// simply stopped early and looked like the radio traffic had.
+//
+// The C# pipeline reads to end-of-stream, never trusts a reported length, and
+// checks every decode against an MP3 frame count, which is exact ground truth.
+// These tests assert that guard still holds.
+//
+// Two groups:
+//
+//   Synthetic WAV tests always run. They need no fixtures and cover the
+//   arithmetic of decoding, preprocessing and the minimum-length pad.
+//
+//   Real MP3 tests need actual recordings, which cannot live in git -- they are
+//   the user's own radio traffic, and there are thousands of them. Those tests
+//   SKIP when no samples are found, rather than passing. A silent pass would
+//   claim the VBR guard was verified when it never ran, which is the exact
+//   class of false assurance this repository has been bitten by before.
+// ---------------------------------------------------------------------------
+
+using RadioTranscriber.Core;
+using Xunit;
+
+namespace RadioTranscriber.Core.Tests;
+
+public class AudioPipelineTests
+{
+    // -----------------------------------------------------------------------
+    // Synthetic WAV -- always runs
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void A_wav_decodes_to_the_length_it_claims()
+    {
+        using var file = TempWav.OfSeconds(3.0);
+
+        var decoded = AudioPipeline.Decode(file.Path);
+
+        Assert.Equal(3.0, decoded.DecodedDuration.TotalSeconds, precision: 1);
+        Assert.False(decoded.LengthMismatchSuspected);
+    }
+
+    [Fact]
+    public void Decoding_resamples_to_the_rate_Whisper_expects()
+    {
+        using var file = TempWav.OfSeconds(2.0, sampleRate: 44100, channels: 2);
+
+        var decoded = AudioPipeline.Decode(file.Path);
+
+        // 2 seconds at 16 kHz mono, whatever went in.
+        Assert.InRange(decoded.Samples.Length, 16000 * 2 - 800, 16000 * 2 + 800);
+        Assert.Equal(2.0, decoded.DecodedDuration.TotalSeconds, precision: 1);
+    }
+
+    /// <summary>
+    /// Whisper hallucinates on clips shorter than about a second, so short
+    /// recordings are padded. Radio traffic is full of one-word transmissions,
+    /// which is why this exists at all.
+    /// </summary>
+    [Fact]
+    public void Very_short_audio_is_padded_to_the_minimum()
+    {
+        var quarterSecond = new float[16000 / 4];
+
+        var padded = AudioPipeline.EnsureMinimumLength(quarterSecond);
+
+        Assert.True(padded.Length >= 16000);
+    }
+
+    [Fact]
+    public void Audio_already_long_enough_is_left_alone()
+    {
+        var twoSeconds = new float[16000 * 2];
+
+        var result = AudioPipeline.EnsureMinimumLength(twoSeconds);
+
+        Assert.Equal(twoSeconds.Length, result.Length);
+    }
+
+    /// <summary>
+    /// Preprocessing trims silence and normalises. A clip that is nothing but
+    /// silence must survive it: trimming to zero samples would crash the
+    /// transcriber rather than producing an empty transcript.
+    /// </summary>
+    [Fact]
+    public void Silence_does_not_preprocess_away_to_nothing()
+    {
+        var silence = new float[16000 * 2];
+
+        var processed = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(silence));
+
+        Assert.NotEmpty(processed);
+    }
+
+    [Fact]
+    public void Preprocessing_empty_audio_does_not_throw()
+    {
+        var result = AudioPipeline.Preprocess([]);
+
+        Assert.Empty(result);
+    }
+
+    /// <summary>
+    /// Normalisation must not invent signal in a quiet clip beyond the ceiling,
+    /// or every hiss becomes full-scale noise for Whisper to interpret.
+    /// </summary>
+    [Fact]
+    public void Preprocessing_keeps_samples_within_range()
+    {
+        var quiet = new float[16000];
+        for (var i = 0; i < quiet.Length; i++) quiet[i] = 0.02f * MathF.Sin(i * 0.05f);
+
+        var processed = AudioPipeline.Preprocess(quiet);
+
+        Assert.All(processed, s => Assert.InRange(s, -1.0f, 1.0f));
+    }
+
+    // -----------------------------------------------------------------------
+    // Real recordings -- skipped when absent
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// The VBR guard, against real files. Every decode is checked against a
+    /// frame count, and any disagreement sets LengthMismatchSuspected -- so a
+    /// truncation cannot pass silently the way it did in the Python version.
+    /// </summary>
+    [SkippableFact]
+    public void Real_recordings_decode_to_their_full_length()
+    {
+        var samples = SampleRecordings.Take(40);
+        Skip.If(samples.Count == 0, SampleRecordings.WhyMissing);
+
+        var mismatched = new List<string>();
+
+        foreach (var path in samples)
+        {
+            var decoded = AudioPipeline.Decode(path);
+            if (!decoded.LengthMismatchSuspected) continue;
+
+            var shortfall = decoded.ExpectedDuration - decoded.DecodedDuration;
+            var percent = 100.0 * shortfall.TotalSeconds / decoded.ExpectedDuration.TotalSeconds;
+
+            mismatched.Add(
+                $"{Path.GetFileName(path)}: decoded {decoded.DecodedDuration.TotalSeconds:F3}s of "
+              + $"{decoded.ExpectedDuration.TotalSeconds:F3}s, short by "
+              + $"{shortfall.TotalSeconds:F3}s ({percent:F1}%)");
+        }
+
+        Assert.True(mismatched.Count == 0,
+            $"{mismatched.Count} of {samples.Count} recordings decoded short:"
+          + Environment.NewLine + string.Join(Environment.NewLine, mismatched));
+    }
+
+    /// <summary>
+    /// Matt's recordings are VBR -- 8 to 128 kbps within a single file -- which
+    /// is precisely the shape that broke the Python version. If the corpus were
+    /// all constant-bitrate these tests would prove much less, so the decode
+    /// has to actually produce audio rather than just agreeing with itself.
+    /// </summary>
+    [SkippableFact]
+    public void Real_recordings_produce_audio()
+    {
+        var samples = SampleRecordings.Take(20);
+        Skip.If(samples.Count == 0, SampleRecordings.WhyMissing);
+
+        foreach (var path in samples)
+        {
+            var decoded = AudioPipeline.Decode(path);
+
+            Assert.NotEmpty(decoded.Samples);
+            Assert.True(decoded.DecodedDuration > TimeSpan.Zero,
+                $"{Path.GetFileName(path)} decoded to no audio at all");
+        }
+    }
+
+    [SkippableFact]
+    public void Decoded_length_agrees_with_the_frame_count()
+    {
+        var samples = SampleRecordings.Take(20);
+        Skip.If(samples.Count == 0, SampleRecordings.WhyMissing);
+
+        foreach (var path in samples)
+        {
+            var decoded = AudioPipeline.Decode(path);
+
+            // 150 ms of tolerance. An MP3 legitimately loses about 70 ms -- the
+            // 528-sample encoder delay plus at most a partial final frame -- and
+            // nothing beyond that should go missing. Half a second was the
+            // original figure here and was too loose to mean anything: it
+            // passed while a third of the corpus was being flagged as truncated.
+            Assert.True(
+                Math.Abs((decoded.DecodedDuration - decoded.ExpectedDuration).TotalSeconds) < 0.15,
+                $"{Path.GetFileName(path)}: decoded {decoded.DecodedDuration.TotalSeconds:F2}s "
+              + $"but the frame count says {decoded.ExpectedDuration.TotalSeconds:F2}s");
+        }
+    }
+}

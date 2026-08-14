@@ -148,11 +148,28 @@ public static class AudioPipeline
         var decoded = samples.ToArray();
         var decodedDuration = TimeSpan.FromSeconds((double)decoded.Length / SampleRate);
 
-        // Canary for the truncated-decode class of bug. The 2% tolerance exists
-        // because a resampler can legitimately drop a partial final frame; a
-        // real truncation loses far more than that.
+        // Canary for the truncated-decode class of bug.
+        //
+        // The allowance is a percentage OR a fixed amount, whichever is larger,
+        // and the fixed part is not optional. Some of what a decoder drops is a
+        // constant, not a proportion: an MP3 carries 528 samples of encoder
+        // delay at the start (33 ms at 16 kHz) which is padding rather than
+        // audio, plus at most a partial final frame (36 ms). That is about
+        // 70 ms lost from every MP3 however long it is.
+        //
+        // A flat 2% therefore fires on every short clip: 33 ms is 2.2% of a
+        // 1.5 second recording but 7.6% of a 0.4 second one. Measured against
+        // real traffic it flagged 13 of 40 recordings as truncated, every one
+        // of them short by exactly 0.033 s -- the delay, correctly discarded.
+        // Radio traffic is mostly short transmissions, so the canary was
+        // crying wolf on roughly a third of everything.
+        //
+        // A real truncation of the kind this exists to catch loses far more:
+        // the Python version's VBR bug produced 15.4 s of a 23.8 s file.
+        var allowance = TimeSpan.FromSeconds(Math.Max(expectedDuration.TotalSeconds * 0.02, 0.1));
+
         var mismatch = expectedDuration > TimeSpan.Zero
-                       && decodedDuration < expectedDuration * 0.98;
+                       && decodedDuration < expectedDuration - allowance;
 
         return new DecodeResult(decoded, decodedDuration, expectedDuration, mismatch);
     }
