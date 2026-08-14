@@ -762,7 +762,6 @@ public sealed partial class SettingsPage : Page
             : 20;
 
         SaveBackupSettings();
-        SaveBackupSettings();
         _settings.DailyDigestEnabled = DailyDigestCheck.IsChecked == true;
         _settings.DailyDigestTimeText = DigestTimePicker.Time.ToString(@"hh\:mm");
 
