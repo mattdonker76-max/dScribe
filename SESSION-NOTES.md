@@ -760,6 +760,74 @@ cold-start race shows its window regardless. This is defensive robustness, not
 a proven fix. `single-instance-test.ps1` gained a case that launches two copies
 with no gap between them; it passes, but it also passes without the retry.
 
+## 2026-08-14 (later) - The window reopens where you left it
+
+Matt asked what would happen if the app remembered its display and that display
+was later disconnected. The answer is that it opens completely invisible, so
+the feature was built with the check that prevents it.
+
+`Services/WindowPlacement.cs` restores the saved rectangle only after
+confirming it still overlaps a connected display by at least 200x120 pixels;
+otherwise the app falls back to first-launch sizing on the primary. Overlap
+rather than containment, because parking a window slightly off an edge is
+deliberate and demanding a full fit would move windows that were exactly where
+they were wanted.
+
+**The danger is real, and was measured rather than assumed.** With the naive
+restore -- save the rectangle, put it back -- the window sits at -12000,-9000
+across every sample, permanently invisible. Windows does not clamp it. Raw
+`SetWindowPos` places it there quite happily.
+
+### Two things that bite even when the display is still there
+
+`AppWindow.MoveAndResize` applies the scaling twice. Moving to a display with
+different scaling raises `WM_DPICHANGED`, and the app rescales itself by the
+same ratio already applied to the size. A window saved as 2250 wide at 150%
+came back **1000** wide on a 100% display rather than 1500 -- the ratio
+squared. Fixed by moving first and sizing second, so the automatic rescale
+finishes before the explicit resize has the last word.
+
+`DisplayArea.FindAll()` cannot be walked with `foreach`. Its enumerator throws
+`ClassFactory cannot supply requested class` through the C#/WinRT projection,
+and because this runs in the `MainWindow` constructor it took the whole app
+down before it had a window. Read it by index instead.
+
+Anything that does escape the placement code is now caught **and written to
+crash.log**. The silent catch cost real time: the app fell back to first-launch
+sizing and looked like it had merely ignored the saved position, with nothing
+anywhere recording that an exception had happened.
+
+### The test lied twice before it told the truth
+
+Both failures are in `tools/ui-tests/README.md`, and both were false passes on
+the safety-critical case.
+
+`Set-SavedBounds -12000 -9000 ...` never wrote anything. PowerShell reads a
+leading minus as a parameter name, so x and y went unbound, the app had no
+off-screen position to restore, and the case passed against a build that opens
+invisible. The giveaway was the reported position creeping between runs --
+76,76 then 152,152 then 342,342 -- which is Windows cascading a default-placed
+window, not a fallback doing its job. Negative literals need parentheses.
+
+`Get-Bounds` also found the window by title, so a leftover instance or one the
+single-instance guard handed over to could answer for the process under test.
+It now matches on process id.
+
+### Verified
+
+All four cases pass on the Release build, and Cases 2 and 3 both fail on demand
+against a deliberately naive restore:
+
+| Case | Real build | Naive build |
+|---|---|---|
+| Reopens on the display it was closed on | PASS | PASS |
+| Saved display gone (unplugged monitor) | PASS | **FAIL - opened invisible** |
+| Saved size came from different scaling | PASS | **FAIL - 2250 wide, not 1500** |
+| Closing records the position | PASS | PASS |
+
+The wheel test on display 3 still passes after the change, and the Release
+build still reports per-monitor DPI awareness.
+
 ## Where things stand - 2026-08-13 (paused here)
 
 Everything is committed and the working tree is clean. The Release build at

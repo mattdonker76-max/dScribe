@@ -89,6 +89,19 @@ public sealed class AppSettings
     public bool MinimizeToTray { get; set; } = true;
 
     /// <summary>
+    /// Where the window was last time, so it reopens on the same display.
+    /// Null until the app has been closed once.
+    /// </summary>
+    /// <remarks>
+    /// Never trusted directly -- see <see cref="WindowPlacement"/>, which
+    /// checks the remembered position still lands on a display that exists
+    /// before using it. Restoring it blindly makes the app open invisible when
+    /// a monitor has been unplugged.
+    /// </remarks>
+    [JsonPropertyName("windowBounds")]
+    public WindowBounds? WindowBounds { get; set; }
+
+    /// <summary>
     /// Begin monitoring as soon as the app launches.
     /// </summary>
     /// <remarks>
@@ -260,4 +273,41 @@ public sealed class AppSettings
 
         File.WriteAllText(SettingsPath, JsonSerializer.Serialize(this, JsonOptions));
     }
+}
+
+/// <summary>
+/// A remembered window rectangle, in physical pixels, plus the display scaling
+/// it was captured at.
+/// </summary>
+/// <remarks>
+/// The DPI is stored because the size is meaningless without it. 2250x1425 is
+/// a comfortable window on a 150% display and an oversized one on a 100%
+/// display, so restoring the number without knowing what it was measured
+/// against produces a window of the wrong size on any other monitor.
+/// </remarks>
+public sealed class WindowBounds
+{
+    [JsonPropertyName("x")]
+    public int X { get; set; }
+
+    [JsonPropertyName("y")]
+    public int Y { get; set; }
+
+    [JsonPropertyName("width")]
+    public int Width { get; set; }
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; }
+
+    /// <summary>
+    /// Whether it was maximised. Stored separately from the rectangle, which
+    /// always holds the restored-down size -- otherwise un-maximising a
+    /// reopened window would snap it to full screen dimensions.
+    /// </summary>
+    [JsonPropertyName("maximized")]
+    public bool Maximized { get; set; }
+
+    /// <summary>Effective DPI of the display it was captured on. 0 if unknown.</summary>
+    [JsonPropertyName("dpi")]
+    public uint Dpi { get; set; }
 }

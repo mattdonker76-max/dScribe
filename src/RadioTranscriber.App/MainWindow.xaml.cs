@@ -34,7 +34,8 @@ public sealed partial class MainWindow : Window
         Title = "Radio Transcriber";
         ExtendsContentIntoTitleBar = false;
 
-        SetInitialSize();
+        RestoreOrSetInitialSize();
+        TrackBounds();
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
         VersionText.Text = version is null ? "" : $"v{version.Major}.{version.Minor}";
@@ -53,6 +54,103 @@ public sealed partial class MainWindow : Window
         ContentFrame.Navigate(typeof(DashboardPage));
 
         SetUpTray();
+    }
+
+    /// <summary>
+    /// Reopens the window where it was last time, or sizes it for a first
+    /// launch if that place is no longer there.
+    /// </summary>
+    /// <remarks>
+    /// The fallback is the interesting half. See <see cref="WindowPlacement"/>
+    /// for why a remembered position is never trusted without checking it.
+    /// </remarks>
+    private void RestoreOrSetInitialSize()
+    {
+        // Catching everything is deliberate, and was earned. This runs inside
+        // the constructor, so anything thrown here takes the app down before it
+        // has a window or any way to say why -- which is exactly what an
+        // unrelated WinRT interop fault in the display lookup did. Reopening in
+        // the wrong place is a small annoyance; not opening at all is not.
+        try
+        {
+            if (WindowPlacement.TryRestore(AppWindow, AppSettings.Load().WindowBounds)) return;
+        }
+        catch (Exception ex)
+        {
+            // Recorded rather than swallowed. A silent catch here cost real
+            // time: the app fell back to first-launch sizing and looked like it
+            // had simply ignored the saved position, with nothing anywhere to
+            // say an exception had happened at all.
+            try
+            {
+                File.AppendAllText(App.CrashLogPath,
+                    $"{Environment.NewLine}===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====" +
+                    $"{Environment.NewLine}Could not restore the window position; " +
+                    $"opening on the primary display instead.{Environment.NewLine}{ex}{Environment.NewLine}");
+            }
+            catch (Exception)
+            {
+                // Nothing useful left to do if even the log cannot be written.
+            }
+        }
+
+        SetInitialSize();
+    }
+
+    /// <summary>
+    /// The window's restored-down rectangle, kept current while it runs.
+    /// </summary>
+    /// <remarks>
+    /// Tracked rather than read at closing time because a maximised window
+    /// reports the maximised rectangle, and saving that would mean un-maximising
+    /// a reopened window snapped it to full screen size instead of the size the
+    /// user had chosen.
+    /// </remarks>
+    private Windows.Graphics.RectInt32 _normalBounds;
+
+    private void TrackBounds()
+    {
+        _normalBounds = new Windows.Graphics.RectInt32(
+            AppWindow.Position.X, AppWindow.Position.Y,
+            AppWindow.Size.Width, AppWindow.Size.Height);
+
+        AppWindow.Changed += (sender, args) =>
+        {
+            if (!args.DidPositionChange && !args.DidSizeChange) return;
+            if (sender.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter presenter) return;
+            if (presenter.State != Microsoft.UI.Windowing.OverlappedPresenterState.Restored) return;
+
+            _normalBounds = new Windows.Graphics.RectInt32(
+                sender.Position.X, sender.Position.Y,
+                sender.Size.Width, sender.Size.Height);
+        };
+    }
+
+    /// <summary>Records where the window is, so the next launch can reopen there.</summary>
+    private void SaveBounds()
+    {
+        try
+        {
+            var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+            var settings = AppSettings.Load();
+            settings.WindowBounds = new WindowBounds
+            {
+                X = _normalBounds.X,
+                Y = _normalBounds.Y,
+                Width = _normalBounds.Width,
+                Height = _normalBounds.Height,
+                Maximized = AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p
+                            && p.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized,
+                Dpi = GetDpiForWindow(handle),
+            };
+            settings.Save();
+        }
+        catch (Exception)
+        {
+            // Losing the remembered position is a triviality; failing to close
+            // because the settings file was momentarily locked is not.
+        }
     }
 
     /// <summary>
@@ -131,6 +229,11 @@ public sealed partial class MainWindow : Window
 
         AppWindow.Closing += (_, e) =>
         {
+            // Saved on the way out whichever path this is. Hiding to the tray
+            // is how the window is usually "closed", so only saving on a real
+            // exit would mean the position was almost never recorded.
+            SaveBounds();
+
             if (_reallyExiting) return;
             if (!AppSettings.Load().MinimizeToTray) return;
 

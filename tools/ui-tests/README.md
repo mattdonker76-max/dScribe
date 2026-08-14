@@ -21,6 +21,7 @@ repeatedly. Do not start one while doing something else on the machine.
 | `wheel-transcripts.ps1` | Wheel works aimed at a real transcript card, not a computed point. |
 | `stop-test.ps1` | Stopping mid-transcription does not throw or kill the app. |
 | `single-instance-test.ps1` | A second launch hands over to the running instance instead of starting a rival. |
+| `window-placement-test.ps1` | The window reopens where it was, and still opens somewhere visible when that display is gone. Backs up and restores `settings.json`. |
 | `dpi-check.ps1` | The app reports per-monitor DPI awareness, and lists each display's scaling. |
 | `window-titles.ps1` | Diagnostic: lists the app's top-level windows with class and title. |
 
@@ -117,6 +118,21 @@ script says the app is broken, suspect this list first.
   move crossed a scaling boundary, and the `WM_DPICHANGED` relayout repaired
   the damage before anything was measured. With two displays at the same
   scaling there is no such rescue. It now passes `SWP_NOSIZE` and moves only.
+- **A negative number as the first argument to a PowerShell function binds as a
+  parameter name.** `Set-SavedBounds -12000 -9000 1500 950 96` left x and y
+  unbound, so the off-screen position was never written and the case reported
+  PASS against a build that genuinely opens its window invisible. Wrap negative
+  literals in parentheses: `Set-SavedBounds (-12000) (-9000) ...`. Same family
+  as the `FindWindow` null trap below — PowerShell quietly binding an argument
+  to something other than what it looks like.
+- **Find the window by process id, not by title.** Any leftover instance, or
+  one the single-instance guard handed over to, answers to the same title. A
+  stale window in a perfectly ordinary position will happily report PASS for a
+  build whose new window opened off-screen.
+- **A creeping position between runs means a default-placed window.** The false
+  pass above reported 76,76 then 152,152 then 342,342 across runs. That is
+  Windows cascading a window it placed itself, which means the app never
+  applied a position at all — not a fallback working correctly.
 - **UIA reports offscreen elements as infinite rectangles.** Formatting one
   throws, and its computed area beats every real candidate — so a scrollable
   element with infinite bounds would be chosen as the target and the wheel
