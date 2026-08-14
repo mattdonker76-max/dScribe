@@ -22,6 +22,7 @@ repeatedly. Do not start one while doing something else on the machine.
 | `stop-test.ps1` | Stopping mid-transcription does not throw or kill the app. |
 | `single-instance-test.ps1` | A second launch hands over to the running instance instead of starting a rival. |
 | `window-placement-test.ps1` | The window reopens where it was, and still opens somewhere visible when that display is gone. Backs up and restores `settings.json`. |
+| `alert-keywords-test.ps1` | The keyword editor on Settings really writes `alerts_config.json`, and the file stays readable by the Python app. Backs up and restores it. |
 | `dpi-check.ps1` | The app reports per-monitor DPI awareness, and lists each display's scaling. |
 | `window-titles.ps1` | Diagnostic: lists the app's top-level windows with class and title. |
 
@@ -118,6 +119,10 @@ script says the app is broken, suspect this list first.
   move crossed a scaling boundary, and the `WM_DPICHANGED` relayout repaired
   the damage before anything was measured. With two displays at the same
   scaling there is no such rescue. It now passes `SWP_NOSIZE` and moves only.
+- **A plain `ItemsControl` has no UI Automation peer.** It lays out a panel
+  rather than being a control in its own right, so searching for its
+  `AutomationId` finds nothing whether or not the list rendered — a guaranteed
+  false failure. Assert on a row that should be in it instead.
 - **A negative number as the first argument to a PowerShell function binds as a
   parameter name.** `Set-SavedBounds -12000 -9000 1500 950 96` left x and y
   unbound, so the off-screen position was never written and the case reported

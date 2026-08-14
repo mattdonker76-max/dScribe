@@ -138,6 +138,48 @@
                 </StackPanel>
             </Border>
 
+            <!-- Alert keywords -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Alert keywords" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="Every keyword is matched against the transcript, ignoring case, and tolerates a space or a hyphen between words — so &quot;code 3&quot; also finds &quot;code-3&quot;. Medium and low keywords are still recorded and searchable on the Alerts page, they just do not interrupt you. Changes save as you make them and apply immediately, even while monitoring is running."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBox x:Name="NewKeywordBox" Grid.Column="0"
+                                 PlaceholderText="Add a word or phrase..."
+                                 KeyDown="OnNewKeywordKeyDown" />
+                        <ComboBox x:Name="NewKeywordPriority" Grid.Column="1" Width="110" />
+                        <Button Grid.Column="2" Content="Add"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Click="OnAddKeywordClick" />
+                    </Grid>
+
+                    <TextBlock x:Name="KeywordResultText"
+                               Style="{StaticResource MetaTextStyle}"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
+
+                    <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="KeywordItems" />
+                    </ScrollViewer>
+
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Button Content="Restore the starter list"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Click="OnRestoreKeywordsClick" />
+                        <TextBlock x:Name="KeywordCountText"
+                                   Style="{StaticResource MetaTextStyle}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <!-- Storage -->
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">

@@ -177,8 +177,16 @@ public sealed class AlertRules
             await using var stream = File.OpenRead(path);
             var config = await JsonSerializer.DeserializeAsync<AlertConfigFile>(stream, JsonOptions, ct);
 
-            if (config is null || config.Keywords.Count == 0) return Default;
+            if (config is null) return Default;
 
+            // An empty list is honoured, not replaced with the defaults. It
+            // used to fall back, which was harmless while nothing could write
+            // this file -- but the keyword editor can now empty it, and a user
+            // who deletes every keyword and is told "nothing will ever raise an
+            // alert" must not find all thirty-odd back after a restart.
+            //
+            // Falling back still covers the cases that mean "no usable
+            // configuration": no file at all, or one that will not parse.
             return new AlertRules(config.Keywords);
         }
         catch (Exception ex) when (ex is JsonException or IOException)
@@ -186,6 +194,48 @@ public sealed class AlertRules
             // A broken config must not stop the app; alerts degrade to defaults.
             return Default;
         }
+    }
+
+    /// <summary>
+    /// Writes the keyword configuration, replacing whatever was there.
+    /// </summary>
+    /// <remarks>
+    /// Written to a temporary file and moved into place. The move is the point:
+    /// <see cref="LoadAsync"/> falls back to <see cref="Default"/> on a file it
+    /// cannot parse, so a write interrupted half way -- a crash, a full disk,
+    /// the machine losing power -- would silently discard every keyword the
+    /// user had configured and look like the app had reset itself. A move is
+    /// atomic, so the file on disk is either the old list or the new one.
+    ///
+    /// The sound and notification flags are written even though the app reads
+    /// those from its own settings, because the file format is shared with the
+    /// Python version and dropping fields would make it unreadable there.
+    /// </remarks>
+    public static async Task SaveAsync(
+        string path,
+        IEnumerable<AlertKeyword> keywords,
+        bool soundEnabled,
+        bool notificationsEnabled,
+        CancellationToken ct = default)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+        var config = new AlertConfigFile
+        {
+            Keywords = keywords.ToList(),
+            SoundEnabled = soundEnabled,
+            NotificationsEnabled = notificationsEnabled,
+        };
+
+        var temp = path + ".tmp";
+
+        await using (var stream = File.Create(temp))
+        {
+            await JsonSerializer.SerializeAsync(stream, config, JsonOptions, ct);
+        }
+
+        File.Move(temp, path, overwrite: true);
     }
 
     /// <summary>

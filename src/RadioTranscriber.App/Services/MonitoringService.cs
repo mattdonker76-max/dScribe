@@ -29,6 +29,7 @@ public sealed class MonitoringService
     private RecordingWatcher? _watcher;
     private CancellationTokenSource? _cancellation;
     private Task? _pumpTask;
+    private ProcessingPipeline? _pipeline;
 
     private MonitoringService() { }
 
@@ -43,6 +44,27 @@ public sealed class MonitoringService
 
     /// <summary>Raised on the UI thread when the running state changes.</summary>
     public event Action? StateChanged;
+
+    /// <summary>
+    /// Re-reads the alert keywords and applies them to a running session.
+    /// </summary>
+    /// <remarks>
+    /// Called when the user edits the keyword list. Without this the rules are
+    /// read once at <see cref="StartAsync"/> and compiled into regexes, so an
+    /// edit made while monitoring did nothing at all until the session was
+    /// stopped and started -- and nothing said so, which is the worst kind of
+    /// setting: one that appears to have been accepted.
+    ///
+    /// Doing nothing when idle is correct rather than lazy: the next
+    /// <see cref="StartAsync"/> loads the file fresh anyway.
+    /// </remarks>
+    public async Task ReloadAlertRulesAsync()
+    {
+        var pipeline = _pipeline;
+        if (pipeline is null) return;
+
+        pipeline.AlertRules = await AlertRules.LoadAsync(AppSettings.Load().AlertsConfigPath);
+    }
 
     /// <summary>
     /// Starts monitoring. Loading the model takes seconds, so the caller should
@@ -112,6 +134,10 @@ public sealed class MonitoringService
             folders,
             settings.UseFailedFolder,
             shouldTranscribe: ShouldTranscribe);
+
+        // Kept so the settings page can push edited keywords in without the
+        // user having to stop and start monitoring.
+        _pipeline = pipeline;
 
         _cancellation = new CancellationTokenSource();
         _watcher = new RecordingWatcher(folders.Live, new RecordingWatcherOptions
@@ -281,6 +307,7 @@ public sealed class MonitoringService
         _engine = null;
         _watcher = null;
         _pumpTask = null;
+        _pipeline = null;
         _cancellation?.Dispose();
         _cancellation = null;
 

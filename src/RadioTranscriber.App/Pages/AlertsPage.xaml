@@ -40,7 +40,7 @@
         <ScrollViewer Grid.Row="2" Style="{StaticResource PageScrollStyle}">
             <StackPanel>
                 <TextBlock x:Name="EmptyText"
-                           Text="No alerts. Keywords are configured on the Settings page."
+                           Text="No alerts. Alert keywords are edited on the Settings page, under &quot;Alert keywords&quot;."
                            Style="{StaticResource MetaTextStyle}"
                            TextWrapping="Wrap"
                            Visibility="Collapsed" />

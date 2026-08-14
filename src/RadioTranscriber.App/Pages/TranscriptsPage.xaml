@@ -76,6 +76,15 @@
                             Style="{StaticResource SubtleButtonStyle}"
                             VerticalAlignment="Bottom"
                             Click="OnExportCsvClick" />
+
+                    <!-- Plays every result that still has audio. Conversation
+                         cards have their own play-all, but the flat view had
+                         no way to hear a run of calls without clicking each. -->
+                    <Button x:Name="PlayAllResults"
+                            Content="Play all"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            VerticalAlignment="Bottom"
+                            Click="OnPlayAllClick" />
                 </StackPanel>
 
             </StackPanel>

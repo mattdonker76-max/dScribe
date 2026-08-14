@@ -30,7 +30,10 @@ Do not modify the Python app. Read it for reference only.
 - **Default model: large-v3-turbo.** Matches large-v3 accuracy at ~2× the speed. See `SESSION-NOTES.md` for the evidence and the quantization comparison.
 - **Audio decode:** NAudio (WAV + MP3). This replaces ffmpeg deliberately to avoid GPL licensing issues. **Do not add ffmpeg.**
 - **Storage:** SQLite via Microsoft.Data.Sqlite. Single DB file in app data. Replaces the JSON files of the Python version.
-- **Packaging:** MSIX, code signing via Azure Trusted Signing, auto-update.
+- **Packaging:** MSIX, auto-update. **Code signing via Certum, NOT Azure Trusted Signing — decided 2026-08-14.** Azure Trusted Signing requires a US/Canada organization with 3+ years of verifiable operating history; Donker Cyber Works LLC is brand-new (formed Aug 2026), so it cannot qualify until ~Aug 2029 (calendar note exists to revisit then). Certum OV code signing is ~$110–225/yr with SimplySign cloud signing included (no USB hardware token needed). Practical consequences:
+  - The `Publisher` in `Package.appxmanifest` is still the placeholder `CN=RadioTranscriberTest` and must be changed to **exactly match the Certum certificate subject** once the cert is issued. Do not wire anything to an Azure Trusted Signing subject.
+  - Since March 2026, code signing certs max out at 460 days validity — treat signing as an **annual renewal** cost/task regardless of vendor.
+  - Even signed, SmartScreen reputation builds from download volume over weeks; early users may see a soft warning that fades. Expected, not a bug.
 - **Licensing/sales:** Paddle or LemonSqueezy (merchant of record) — integration comes in the final phase.
 
 ## Roadmap phases

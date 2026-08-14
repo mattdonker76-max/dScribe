@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using RadioTranscriber.App.Services;
 using RadioTranscriber.Core;
+using RadioTranscriber.Core.Alerts;
 using RadioTranscriber.Core.Data;
 using RadioTranscriber.Core.Models;
 using RadioTranscriber.Core.Recordings;
@@ -67,6 +68,7 @@ public sealed partial class SettingsPage : Page
         // file stays hand-editable.
         DigestTimePicker.Time = _settings.DailyDigestTime;
 
+        await LoadKeywordsAsync();
         await LoadModelsAsync();
         ShowGpu();
         RefreshStorage();
@@ -74,6 +76,234 @@ public sealed partial class SettingsPage : Page
     }
 
     private void OnRefreshStorageClick(object sender, RoutedEventArgs e) => RefreshStorage();
+
+    // -----------------------------------------------------------------------
+    // Alert keywords
+    //
+    // Edited here rather than on the Alerts page, which shows what has already
+    // fired. Saved on every change instead of waiting for the Save button: a
+    // list is edited one row at a time, and losing a row because the page was
+    // navigated away from is the kind of thing that makes people distrust an
+    // app. It also means every edit goes through the same reload path.
+    // -----------------------------------------------------------------------
+
+    private readonly List<AlertKeyword> _keywords = [];
+
+    private static readonly (string Label, AlertPriority Priority)[] PriorityOptions =
+    [
+        ("High", AlertPriority.High),
+        ("Medium", AlertPriority.Medium),
+        ("Low", AlertPriority.Low),
+    ];
+
+    private async Task LoadKeywordsAsync()
+    {
+        if (NewKeywordPriority.Items.Count == 0)
+        {
+            foreach (var (label, _) in PriorityOptions) NewKeywordPriority.Items.Add(label);
+            NewKeywordPriority.SelectedIndex = 0;
+        }
+
+        var rules = await AlertRules.LoadAsync(_settings.AlertsConfigPath);
+
+        _keywords.Clear();
+        _keywords.AddRange(rules.Keywords);
+
+        RenderKeywords();
+    }
+
+    private void RenderKeywords()
+    {
+        KeywordItems.Items.Clear();
+
+        for (var i = 0; i < _keywords.Count; i++)
+        {
+            KeywordItems.Items.Add(KeywordRow(i));
+        }
+
+        var enabled = _keywords.Count(k => k.Enabled);
+        var high = _keywords.Count(k => k.Enabled && k.Priority == AlertPriority.High);
+
+        KeywordCountText.Text = _keywords.Count == 0
+            ? "No keywords. Nothing will ever raise an alert."
+            : $"{_keywords.Count} keywords, {enabled} on, {high} of those high priority.";
+    }
+
+    /// <summary>
+    /// One editable row. Built by index rather than captured by value, because
+    /// AlertKeyword is a record: two rows holding the same word and priority
+    /// compare equal, and removing "one of them" by value would remove
+    /// whichever came first.
+    /// </summary>
+    private UIElement KeywordRow(int index)
+    {
+        var keyword = _keywords[index];
+
+        var grid = new Grid { ColumnSpacing = 8, Padding = new Thickness(0, 3, 0, 3) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var enabled = new CheckBox
+        {
+            IsChecked = keyword.Enabled,
+            MinWidth = 0,
+            Margin = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        enabled.Checked += async (_, _) => await SetKeywordAsync(index, k => k with { Enabled = true });
+        enabled.Unchecked += async (_, _) => await SetKeywordAsync(index, k => k with { Enabled = false });
+        Grid.SetColumn(enabled, 0);
+        grid.Children.Add(enabled);
+
+        var text = new TextBlock
+        {
+            Text = keyword.Keyword,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                keyword.Enabled ? "TextPrimaryBrush" : "TextDimBrush"],
+        };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(text);
+
+        var priority = new ComboBox { Width = 110, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (label, _) in PriorityOptions) priority.Items.Add(label);
+        priority.SelectedIndex = Math.Max(0,
+            Array.FindIndex(PriorityOptions, p => p.Priority == keyword.Priority));
+
+        // Attached after setting SelectedIndex, or populating the box would
+        // fire the handler and save on every row during a render.
+        priority.SelectionChanged += async (_, _) =>
+        {
+            if (priority.SelectedIndex < 0) return;
+            var chosen = PriorityOptions[priority.SelectedIndex].Priority;
+            await SetKeywordAsync(index, k => k with { Priority = chosen });
+        };
+        Grid.SetColumn(priority, 2);
+        grid.Children.Add(priority);
+
+        var remove = new Button
+        {
+            Content = "remove",
+            Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        remove.Click += async (_, _) =>
+        {
+            if (index >= _keywords.Count) return;
+            _keywords.RemoveAt(index);
+            RenderKeywords();
+            await PersistKeywordsAsync();
+        };
+        Grid.SetColumn(remove, 3);
+        grid.Children.Add(remove);
+
+        return grid;
+    }
+
+    private async Task SetKeywordAsync(int index, Func<AlertKeyword, AlertKeyword> change)
+    {
+        if (index < 0 || index >= _keywords.Count) return;
+
+        var updated = change(_keywords[index]);
+        if (updated == _keywords[index]) return;
+
+        _keywords[index] = updated;
+
+        // Re-render so the dimming of a disabled row follows the checkbox.
+        RenderKeywords();
+        await PersistKeywordsAsync();
+    }
+
+    private void OnNewKeywordKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+
+        e.Handled = true;
+        OnAddKeywordClick(sender, e);
+    }
+
+    private async void OnAddKeywordClick(object sender, RoutedEventArgs e)
+    {
+        var text = NewKeywordBox.Text.Trim();
+        if (text.Length == 0) return;
+
+        if (_keywords.Any(k => string.Equals(k.Keyword, text, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowKeywordMessage($"\"{text}\" is already in the list.", "WarningBrush");
+            return;
+        }
+
+        var priority = PriorityOptions[Math.Max(0, NewKeywordPriority.SelectedIndex)].Priority;
+
+        // Newest first, so a word just added is visible without scrolling a
+        // list that may be thirty rows long.
+        _keywords.Insert(0, new AlertKeyword(text, priority));
+        NewKeywordBox.Text = "";
+
+        RenderKeywords();
+        await PersistKeywordsAsync();
+    }
+
+    private async void OnRestoreKeywordsClick(object sender, RoutedEventArgs e)
+    {
+        // Confirmed because it discards everything the user has built up, and
+        // there is no undo.
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Restore the starter list?",
+            Content = $"This replaces all {_keywords.Count} keywords with the "
+                    + "original starter list. Anything you have added or removed will be lost.",
+            PrimaryButtonText = "Restore",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        _keywords.Clear();
+        _keywords.AddRange(AlertRules.Default.Keywords);
+
+        RenderKeywords();
+        await PersistKeywordsAsync();
+    }
+
+    private async Task PersistKeywordsAsync()
+    {
+        try
+        {
+            await AlertRules.SaveAsync(
+                _settings.AlertsConfigPath,
+                _keywords,
+                AlertSoundCheck.IsChecked == true,
+                AlertNotificationCheck.IsChecked == true);
+
+            await MonitoringService.Instance.ReloadAlertRulesAsync();
+
+            ShowKeywordMessage(
+                MonitoringService.Instance.IsRunning
+                    ? "Saved, and applied to the session already running."
+                    : "Saved.",
+                "TextDimBrush");
+        }
+        catch (Exception ex)
+        {
+            // Reported rather than swallowed: the list on screen would
+            // otherwise show keywords that are not actually in force.
+            ShowKeywordMessage($"Could not save the keywords: {ex.Message}", "AlertHighBrush");
+        }
+    }
+
+    private void ShowKeywordMessage(string message, string brushKey)
+    {
+        KeywordResultText.Text = message;
+        KeywordResultText.Foreground =
+            (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[brushKey];
+        KeywordResultText.Visibility = Visibility.Visible;
+    }
 
     /// <summary>
     /// Writes yesterday's digest immediately, so the user can see what the

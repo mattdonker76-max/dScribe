@@ -55,6 +55,26 @@ public sealed class ProcessingPipeline(
     bool useFailedFolder = true,
     Func<RecordingMetadata, bool>? shouldTranscribe = null)
 {
+    private volatile AlertRules _alertRules = alertRules;
+
+    /// <summary>
+    /// The keyword rules in force. Replaceable while the pipeline is running.
+    /// </summary>
+    /// <remarks>
+    /// Swappable because the rules are otherwise read once when monitoring
+    /// starts and compiled into regexes, so editing a keyword did nothing until
+    /// the user stopped and restarted monitoring -- with nothing telling them
+    /// that. Replacing the whole object rather than mutating a list keeps this
+    /// safe without a lock: recordings are processed on a background thread,
+    /// and a reader either sees the old rules or the new ones, never a
+    /// half-rebuilt set of patterns.
+    /// </remarks>
+    public AlertRules AlertRules
+    {
+        get => _alertRules;
+        set => _alertRules = value;
+    }
+
     /// <summary>Raised for every recording processed, in order.</summary>
     public event Action<ProcessedRecording>? Processed;
 
@@ -123,7 +143,9 @@ public sealed class ProcessingPipeline(
         // Alerts are matched against the transcript only. Talkgroup names are
         // not searched: a talkgroup called "Fire Dispatch" would otherwise
         // trigger the "fire" keyword on every single call it carries.
-        var alerts = alertRules.Match(text);
+        // Read the field once. Reading the property twice could straddle a
+        // reload and match against two different rule sets.
+        var alerts = _alertRules.Match(text);
 
         // Move before returning, so the caller stores where the audio actually
         // is rather than where it used to be.

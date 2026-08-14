@@ -134,9 +134,15 @@ public static class CardFactory
             meta.Children.Add(MetaText(row.RadioName ?? $"Unit {row.RadioId}"));
         }
 
-        // Playback, when the audio still exists. Saying "audio expired"
-        // explicitly is better than silently offering nothing: it tells the
-        // user the retention setting worked rather than that something broke.
+        // Playback, when the audio still exists. Saying why it is unavailable
+        // is better than silently offering nothing: it tells the user the
+        // retention setting worked rather than that something broke.
+        //
+        // "Missing" and "expired" are deliberately different words. Expired
+        // means retention deleted it on purpose. Missing means the row still
+        // claims a file that is not there -- deleted outside the app, or on a
+        // drive that is not currently attached. Showing nothing at all in that
+        // case, which is what this did, reads as the app being broken.
         if (row.CanPlayAudio)
         {
             meta.Children.Add(MetaText("|"));
@@ -146,6 +152,11 @@ public static class CardFactory
         {
             meta.Children.Add(MetaText("|"));
             meta.Children.Add(MetaText("audio expired"));
+        }
+        else if (!string.IsNullOrEmpty(row.AudioPath))
+        {
+            meta.Children.Add(MetaText("|"));
+            meta.Children.Add(MetaText("audio missing"));
         }
 
         outer.Children.Add(meta);

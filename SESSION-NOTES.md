@@ -828,6 +828,85 @@ against a deliberately naive restore:
 The wheel test on display 3 still passes after the change, and the Release
 build still reports per-monitor DPI awareness.
 
+## 2026-08-14 (later still) - Alert keywords are finally editable
+
+The 33 starter keywords were hard-coded. `LoadAsync` would read
+`alerts_config.json` if it existed, but **nothing in the app ever wrote it** and
+there was no editor anywhere -- while `AlertsPage.xaml` told the user
+"Keywords are configured on the Settings page", which was untrue. A scanner app
+whose alert words cannot be changed is not sellable, so this was treated as
+ship-blocking rather than a feature.
+
+Now on the Settings page, under "Alert keywords": add, remove, retype the
+priority, enable or disable each one, and restore the starter list behind a
+confirmation. Matt's decisions: **only High keywords sound or notify** (Medium
+and Low stay recorded and searchable), and edits must apply **without
+restarting monitoring**.
+
+### Saved as you type, not behind the Save button
+
+A list is edited one row at a time, and losing a row by navigating away is the
+kind of thing that makes people stop trusting an app. Every change therefore
+writes the file and pushes the rules straight into the running session, so the
+reload path is exercised constantly rather than being a special case.
+
+### Reload without restarting
+
+`AlertRules` are read once at `MonitoringService.StartAsync` and compiled into
+regexes, so edits did nothing until a stop/start -- with nothing saying so, the
+worst kind of setting: one that appears to have been accepted.
+
+`ProcessingPipeline.AlertRules` is now a swappable `volatile` field.
+Replacing the whole object rather than mutating a list means no lock is needed:
+recordings are processed on a background thread, and a reader sees either the
+old rules or the new ones, never a half-rebuilt set of patterns.
+
+### Writing the file exposed a bug in reading it
+
+`LoadAsync` treated an empty keyword list as "no usable config, use the
+defaults". Harmless while nothing could write the file. But the editor can now
+empty it, and the summary line says "No keywords. Nothing will ever raise an
+alert" -- so deleting everything and restarting silently brought all 33 back.
+
+Empty is now honoured. The fallback still covers what actually means "no
+configuration": no file, or one that will not parse. Both still verified.
+
+The file is also written to a temporary path and moved into place, because
+`LoadAsync` falls back to the defaults on a file it cannot parse -- so a write
+interrupted by a crash or a full disk would have discarded the user's whole
+list and looked like the app resetting itself.
+
+### Two defects found while surveying, unrelated to the request
+
+- A card whose audio file is simply *gone* (`audio_expired = 0` but the file
+  missing -- exactly the state left by the test-file deletion) rendered
+  **nothing at all**: no button, no label. Now says "audio missing", kept
+  deliberately distinct from "audio expired", which means retention deleted it
+  on purpose.
+- The flat Transcripts view had no play-all; only conversation cards did.
+  There is now a page-level "Play all (n)" that plays every listed result with
+  audio, in both views.
+
+### Verified
+
+`tools/ui-tests/alert-keywords-test.ps1` drives the real UI: navigates to
+Settings, confirms rows render, types a keyword, clicks Add, and reads the file
+back. 33 keywords load, adding one writes 34, priority persists as lowercase
+text, and `sound_enabled` / `notifications_enabled` survive so the Python app
+can still read the file.
+
+The save/load round trip, the empty-list case and both fallbacks were checked
+against Core directly with a throwaway console app. **That check is not in the
+repository, because there is no test project** -- see the open question below.
+
+### Open question for Matt
+
+**There are no automated tests in this project at all.** Everything is verified
+by driving the running app or by throwaway console programs that get deleted.
+That has caught real bugs, but it does not scale and none of it runs on a
+rebuild. Adding a test project is an architectural decision (which framework,
+what to cover first) and is worth deciding before Phase 6 rather than after.
+
 ## Where things stand - 2026-08-13 (paused here)
 
 Everything is committed and the working tree is clean. The Release build at

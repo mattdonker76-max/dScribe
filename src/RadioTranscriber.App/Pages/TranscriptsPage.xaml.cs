@@ -130,6 +130,60 @@ public sealed partial class TranscriptsPage : Page
         return $"{count:N0} call(s){suffix}";
     }
 
+    /// <summary>
+    /// Plays every result that still has audio, in the order shown.
+    /// </summary>
+    /// <remarks>
+    /// A page-level control rather than a per-card one, because in the flat
+    /// view there is no container to hang it off. It also works in the grouped
+    /// view, where it plays across conversations rather than within one.
+    ///
+    /// Rows whose audio has expired or gone missing are skipped rather than
+    /// blocking the run: the count on the button says how many will actually
+    /// play, so a much smaller number than the result count is the answer to
+    /// "why did that stop so soon".
+    /// </remarks>
+    private void OnPlayAllClick(object sender, RoutedEventArgs e)
+    {
+        var player = Services.AudioPlayer.Instance;
+
+        if (player.IsPlayingQueue)
+        {
+            player.Stop();
+            UpdatePlayAll();
+            return;
+        }
+
+        var paths = _current.Where(r => r.CanPlayAudio).Select(r => r.AudioPath!).ToList();
+        if (paths.Count == 0) return;
+
+        Action? onStopped = null;
+        onStopped = () =>
+        {
+            DispatcherQueue.TryEnqueue(UpdatePlayAll);
+            player.Stopped -= onStopped;
+        };
+        player.Stopped += onStopped;
+
+        player.PlayAll(paths);
+        UpdatePlayAll();
+    }
+
+    private void UpdatePlayAll()
+    {
+        if (Services.AudioPlayer.Instance.IsPlayingQueue)
+        {
+            PlayAllResults.Content = "Stop";
+            PlayAllResults.IsEnabled = true;
+            return;
+        }
+
+        var playable = _current.Count(r => r.CanPlayAudio);
+
+        PlayAllResults.Content = playable > 0 ? $"Play all ({playable})" : "Play all";
+        PlayAllResults.IsEnabled = playable > 0;
+    }
+
     private void Render(TranscriptionRepository.TranscriptionFilter filter)
     {
         ResultItems.Items.Clear();
@@ -145,6 +199,8 @@ public sealed partial class TranscriptsPage : Page
         {
             foreach (var row in _current) ResultItems.Items.Add(CardFactory.TranscriptCard(row, showRelativeTime: false));
         }
+
+        UpdatePlayAll();
 
         if (_current.Count > 0)
         {
