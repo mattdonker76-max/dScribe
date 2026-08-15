@@ -700,6 +700,121 @@ public sealed partial class SettingsPage : Page
         });
     }
 
+    // -----------------------------------------------------------------------
+    // Unit logbook round trip
+    //
+    // The logbook is not a table: it is a view over the traffic joined to what
+    // the user has written about each unit. Only the name and notes are theirs
+    // to edit, so only those come back. Everything else is exported as context
+    // because deciding what to call a unit means knowing how often it talks and
+    // where -- and a column that looks editable but silently is not would be
+    // worse than no column at all.
+    // -----------------------------------------------------------------------
+
+    private async void OnExportLogbookClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var units = App.Repository.GetUnitLogbook();
+
+            if (units.Count == 0)
+            {
+                ShowLogbookMessage("No units yet. Nothing to export.", "WarningBrush");
+                return;
+            }
+
+            var path = await ExportService.SaveCsvAsync(
+                Core.Export.CsvReport.UnitLogbook(units), "unit-logbook");
+
+            ShowLogbookMessage(
+                path is null
+                    ? "Export cancelled."
+                    : $"Exported {units.Count:N0} units to {Path.GetFileName(path)}.",
+                path is null ? "TextDimBrush" : "SuccessBrush");
+        }
+        catch (Exception ex)
+        {
+            ShowLogbookMessage($"Could not export: {ex.Message}", "AlertHighBrush");
+        }
+    }
+
+    /// <summary>
+    /// Imports an edited logbook, after showing what it would change.
+    /// </summary>
+    /// <remarks>
+    /// The confirmation is not ceremony. This writes over names the user may
+    /// have built up over weeks, from a file edited in a spreadsheet, and a
+    /// spreadsheet edit goes wrong in ways nobody notices until afterwards: a
+    /// sort that moved one column, a find and replace that emptied more than
+    /// intended, the wrong tab saved. Counting the clears separately matters
+    /// most -- that is the number that reveals an accident.
+    /// </remarks>
+    private async void OnImportLogbookClick(object sender, RoutedEventArgs e)
+    {
+        var path = await PickFileAsync(".csv");
+        if (path is null) return;
+
+        try
+        {
+            var plan = Core.Data.UnitLogbookImport.Plan(
+                await File.ReadAllTextAsync(path),
+                App.Repository.GetUnitLogbook());
+
+            if (plan.Skipped > 0 && !plan.ChangesAnything)
+            {
+                ShowLogbookMessage(
+                    $"Nothing imported: {plan.Skipped:N0} row(s) had no readable unit ID. "
+                  + "The file needs a radio_id column.",
+                    "AlertHighBrush");
+                return;
+            }
+
+            if (!plan.ChangesAnything)
+            {
+                ShowLogbookMessage("That file matches what is already stored. Nothing to do.", "TextDimBrush");
+                return;
+            }
+
+            var summary = new System.Text.StringBuilder();
+            if (plan.Updated > 0) summary.AppendLine($"{plan.Updated:N0} unit(s) renamed or re-noted");
+            if (plan.New > 0) summary.AppendLine($"{plan.New:N0} unit(s) added");
+            if (plan.Cleared > 0) summary.AppendLine($"{plan.Cleared:N0} unit(s) will have a name or note REMOVED");
+            if (plan.Unchanged > 0) summary.AppendLine($"{plan.Unchanged:N0} unchanged");
+            if (plan.Skipped > 0) summary.AppendLine($"{plan.Skipped:N0} row(s) skipped, no readable unit ID");
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "Import this logbook?",
+                Content = summary.ToString().TrimEnd(),
+                PrimaryButtonText = "Import",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                ShowLogbookMessage("Import cancelled. Nothing was changed.", "TextDimBrush");
+                return;
+            }
+
+            var written = App.Repository.UpsertRadios(Core.Data.UnitLogbookImport.ToEntries(plan));
+
+            ShowLogbookMessage($"Imported. {written:N0} unit(s) updated.", "SuccessBrush");
+        }
+        catch (Exception ex)
+        {
+            ShowLogbookMessage($"Could not import: {ex.Message}", "AlertHighBrush");
+        }
+    }
+
+    private void ShowLogbookMessage(string message, string brushKey)
+    {
+        LogbookResultText.Text = message;
+        LogbookResultText.Foreground =
+            (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[brushKey];
+    }
+
     /// <summary>
     /// Runs an import and reports the outcome in place.
     /// </summary>

@@ -763,6 +763,92 @@ public sealed class TranscriptionRepository(Database database)
         database.Execute("UPDATE alerts SET acknowledged = 1 WHERE acknowledged = 0;");
     }
 
+    /// <summary>
+    /// A unit logbook row: what you wrote about a unit, plus what it has done.
+    /// </summary>
+    /// <param name="Name">Operator-assigned name, or null.</param>
+    /// <param name="Notes">Operator-assigned notes, or null.</param>
+    /// <param name="Transmissions">Zero for a unit named but never heard.</param>
+    /// <param name="FirstHeard">Null when never heard.</param>
+    public sealed record UnitLogbookEntry(
+        int RadioId,
+        string? Name,
+        string? Notes,
+        long Transmissions,
+        double TotalSeconds,
+        DateTime? FirstHeard,
+        DateTime? LastHeard,
+        string? UsualTalkgroup);
+
+    /// <summary>
+    /// Every unit you have: heard on the air, named by hand, or imported.
+    /// </summary>
+    /// <remarks>
+    /// A union rather than either table alone, because neither is complete.
+    /// The transcriptions table knows only units that have transmitted, and the
+    /// radios table knows only units someone has written something about. A
+    /// name imported for a unit that has not talked yet exists solely in the
+    /// second, and would vanish from an export built on the first -- the user
+    /// would edit a file that silently omitted their own work.
+    ///
+    /// Name and notes are the only fields anyone can edit. Everything else is
+    /// derived from the traffic and is exported as context, never read back.
+    /// </remarks>
+    public List<UnitLogbookEntry> GetUnitLogbook()
+    {
+        using var command = database.CreateCommand("""
+            SELECT u.radio_id,
+                   r.name,
+                   r.notes,
+                   COALESCE(a.calls, 0),
+                   COALESCE(a.seconds, 0),
+                   a.first_heard,
+                   a.last_heard,
+                   (SELECT COALESCE(g2.name, 'TG ' || t2.talkgroup_id)
+                    FROM transcriptions t2
+                    LEFT JOIN talkgroups g2 ON g2.talkgroup_id = t2.talkgroup_id
+                    WHERE t2.radio_id = u.radio_id AND t2.talkgroup_id IS NOT NULL
+                    GROUP BY t2.talkgroup_id
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 1)
+            FROM (
+                SELECT radio_id FROM radios
+                UNION
+                SELECT DISTINCT radio_id FROM transcriptions WHERE radio_id IS NOT NULL
+            ) u
+            LEFT JOIN radios r ON r.radio_id = u.radio_id
+            LEFT JOIN (
+                SELECT radio_id,
+                       COUNT(*)                        AS calls,
+                       COALESCE(SUM(audio_seconds), 0) AS seconds,
+                       MIN(recorded_at)                AS first_heard,
+                       MAX(recorded_at)                AS last_heard
+                FROM transcriptions
+                WHERE radio_id IS NOT NULL
+                GROUP BY radio_id
+            ) a ON a.radio_id = u.radio_id
+            ORDER BY COALESCE(a.calls, 0) DESC, u.radio_id;
+            """);
+
+        var results = new List<UnitLogbookEntry>();
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            results.Add(new UnitLogbookEntry(
+                RadioId: reader.GetInt32(0),
+                Name: reader.IsDBNull(1) ? null : reader.GetString(1),
+                Notes: reader.IsDBNull(2) ? null : reader.GetString(2),
+                Transmissions: reader.GetInt64(3),
+                TotalSeconds: reader.GetDouble(4),
+                FirstHeard: reader.IsDBNull(5) ? null : FromDb(reader.GetString(5)),
+                LastHeard: reader.IsDBNull(6) ? null : FromDb(reader.GetString(6)),
+                UsualTalkgroup: reader.IsDBNull(7) ? null : reader.GetString(7)));
+        }
+
+        return results;
+    }
+
     /// <param name="Name">Operator-assigned name, if the radio has been identified.</param>
     public sealed record RadioActivity(
         int RadioId,

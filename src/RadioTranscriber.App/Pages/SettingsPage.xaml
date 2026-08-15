@@ -92,6 +92,29 @@
                 </StackPanel>
             </Border>
 
+            <!-- Unit logbook -->
+            <Border Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="Unit logbook" Style="{StaticResource SectionHeaderStyle}" />
+                    <TextBlock Text="Export every unit to a spreadsheet, name them in bulk, then import the file back. Units you have never heard are included too, so nothing you have already written is left out."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+                    <TextBlock Text="Only the name and notes columns are read back in. Calls, airtime and the heard dates are worked out from the traffic, so editing them in the file has no effect. Emptying a name or note removes it, and you are shown a summary before anything is written."
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Content="Export unit logbook (.csv)"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Click="OnExportLogbookClick" />
+                        <Button Content="Import unit logbook (.csv)"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Click="OnImportLogbookClick" />
+                    </StackPanel>
+
+                    <TextBlock x:Name="LogbookResultText"
+                               Style="{StaticResource MetaTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- Daily digest -->
             <Border Style="{StaticResource PanelBorderStyle}">
                 <StackPanel Spacing="10">

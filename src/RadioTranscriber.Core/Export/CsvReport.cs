@@ -36,6 +36,41 @@ public static class CsvReport
         value.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
+    /// The unit logbook, one row per unit, for editing and importing back.
+    /// </summary>
+    /// <remarks>
+    /// Only name and notes are read back on import. The rest is there so the
+    /// file is worth looking at -- deciding what to call a unit means knowing
+    /// how often it talks and which talkgroup it lives on -- and the header
+    /// says so, because a column that looks editable and silently is not is
+    /// worse than one that is absent.
+    ///
+    /// radio_id leads because it is the key the import matches on. Losing or
+    /// renaming that column is the one edit that breaks the round trip.
+    /// </remarks>
+    public static string UnitLogbook(IReadOnlyList<TranscriptionRepository.UnitLogbookEntry> units)
+    {
+        var sb = new StringBuilder();
+
+        sb.AppendLine("radio_id,name,notes,calls,airtime_seconds,first_heard,last_heard,usual_talkgroup");
+
+        foreach (var unit in units)
+        {
+            sb.AppendLine(string.Join(',',
+                Field(unit.RadioId),
+                Field(unit.Name),
+                Field(unit.Notes),
+                Field(unit.Transmissions),
+                Field(unit.TotalSeconds),
+                Field(unit.FirstHeard?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)),
+                Field(unit.LastHeard?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)),
+                Field(unit.UsualTalkgroup)));
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// Transcriptions, one row per call.
     /// </summary>
     public static string Transcriptions(IReadOnlyList<StoredTranscription> rows)

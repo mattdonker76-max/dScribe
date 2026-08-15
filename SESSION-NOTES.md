@@ -1029,6 +1029,64 @@ Not made unilaterally, since that file is Matt's: a line under the architecture
 section recording that tests live in `tests/RadioTranscriber.Core.Tests`, run
 with `dotnet test`, and cover Core only.
 
+## 2026-08-14 - Unit logbook round trip
+
+Export every unit to CSV, edit the names and notes in a spreadsheet, import it
+back. Both buttons are on Settings, under "Unit logbook".
+
+Half of this already existed and was not obvious: "Import radio IDs (.xlsx)"
+has always read a spreadsheet and upserted name **and** notes. What was missing
+was **export** - there was no way to get out what you already had, only to
+overwrite it from an external file. That is also why `notes` looked unused: it
+was being imported and stored all along, with nothing anywhere to display it.
+
+### Decisions Matt made
+
+- **Export everything you have**, not just units heard on the air. Vindicated
+  by the data: of 478 units, **77 are named but never heard**. An export built
+  on the old `GetRadioActivity` would have silently omitted every one of them,
+  so the user would edit a file missing their own earlier work.
+- **A blank cell clears the value**, with a summary shown before anything is
+  written: renamed, added, *removed*, unchanged, skipped. Clears are counted
+  separately because that is the number that reveals an accident.
+- **CSV only.** ExcelDataReader cannot write, so xlsx export would need a new
+  dependency, and Excel opens CSV natively.
+
+### Only two columns come back
+
+The logbook is a view, not a table. Calls, airtime, first and last heard and
+usual talkgroup are derived from the traffic and are exported as context only -
+deciding what to call a unit means knowing how often it talks and where. A test
+asserts that a file with all of those edited to nonsense still changes nothing.
+
+### A CSV reader, written rather than imported
+
+There was no CSV reader anywhere. `Core/Export/CsvFile.cs` is about 200 lines
+and avoids another licence conversation. Traps covered, all of which fail
+silently rather than loudly:
+
+- a leading byte order mark, which Excel writes, and which otherwise becomes
+  part of the first column name so nothing matches
+- quoted fields containing the delimiter, newlines, or doubled quotes
+- either line ending
+- **a semicolon delimiter** - Excel uses the list separator from the user's
+  locale, so across much of Europe its CSV is semicolon separated, and parsed
+  as commas it yields one giant column and an import that does nothing
+
+Columns are matched by name, not position, and the spellings the existing xlsx
+importer accepts work here too. IDs mangled by a spreadsheet into "426506.00"
+or "426,506" are understood.
+
+### Verified
+
+101 tests, including 21 for the CSV reader and the import planner. Against a
+**copy** of the real database: an unedited export proposed zero changes across
+all 478 units, and a realistic edit wrote exactly two rows and altered nothing
+else.
+
+Honest gap: only one unit currently has a name, so the *clear* path passed
+vacuously in the live check. It is covered properly by unit tests.
+
 ## Where things stand - 2026-08-13 (paused here)
 
 Everything is committed and the working tree is clean. The Release build at
