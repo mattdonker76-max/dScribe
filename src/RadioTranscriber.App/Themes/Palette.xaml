@@ -113,17 +113,9 @@
     <SolidColorBrush x:Key="CategoryGovernmentBrush" Color="{StaticResource CategoryGovernmentColor}" />
     <SolidColorBrush x:Key="CategoryOtherBrush" Color="{StaticResource CategoryOtherColor}" />
 
-    <!-- ===== Typography =====
-         Shipped with the app rather than assumed present. The "#Family" suffix
-         names the family inside the file; without it the reference resolves to
-         nothing and XAML falls back to the system font silently, which looks
-         like a styling mistake rather than a missing asset.
-
-         Tektur for headings, navigation and small uppercase labels, always
-         with wide letter spacing, as on the site. Outfit for everything a user
-         actually reads - transcripts included, where legibility beats
-         personality. -->
-    <FontFamily x:Key="DisplayFont">ms-appx:///Assets/Fonts/Tektur-Regular.ttf#Tektur</FontFamily>
-    <FontFamily x:Key="BodyFont">ms-appx:///Assets/Fonts/Outfit-Regular.ttf#Outfit</FontFamily>
+    <!-- No typography here. The app uses the Windows system font: the brand
+         faces were tried and reverted because reading transcripts is the job,
+         and legibility beat personality. The brand carries in these colours,
+         and in the HTML reports, which are the documents people share. -->
 
 </ResourceDictionary>

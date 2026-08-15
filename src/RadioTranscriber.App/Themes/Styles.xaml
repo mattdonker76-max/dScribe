@@ -11,44 +11,34 @@
 
     <!-- ===== Text =====
 
-         Two faces, used the way the website uses them. Tektur is the display
-         face: headings, labels, anything short and structural, always with
-         letter spacing because it is drawn tight and reads badly set solid.
-         Outfit is for anything a person actually reads.
+         The Windows system font, deliberately.
 
-         CharacterSpacing is in thousandths of an em, so the site's .06em
-         becomes 60 and its .14em becomes 140.
+         The brand faces (Tektur for display, Outfit for body) were tried here
+         and taken out again: reading transcripts is what this app is for, and
+         legibility beat personality. The brand still carries in the palette,
+         and the HTML reports the app exports are where the full typography
+         belongs, since those are the documents people share.
 
-         Transcripts stay in Outfit rather than the display face. They are
-         prose, often several lines of it, and legibility beats personality
-         where the actual content lives. -->
-
-    <!-- Applies to any TextBlock without an explicit style, so body copy is
-         Outfit by default rather than the Windows system font. Controls that
-         draw their own text (buttons, combo boxes) are covered separately. -->
-    <Style TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
-    </Style>
+         The one thing worth keeping from that experiment is the reason the
+         weights are what they are. Segoe has real SemiBold, so asking for it
+         gives a drawn weight rather than a synthesised one. -->
 
     <Style x:Key="PageTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
         <Setter Property="FontSize" Value="30" />
-        <Setter Property="CharacterSpacing" Value="60" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
 
     <Style x:Key="PageSubtitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
         <Setter Property="Margin" Value="0,0,0,20" />
     </Style>
 
     <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
         <Setter Property="FontSize" Value="15" />
-        <Setter Property="CharacterSpacing" Value="60" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
         <Setter Property="Margin" Value="0,0,0,10" />
     </Style>
@@ -56,23 +46,21 @@
     <!-- Small uppercase label under a statistic. Letter spacing makes short
          all-caps labels legible at this size. -->
     <Style x:Key="StatLabelStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
         <Setter Property="FontSize" Value="11" />
-        <Setter Property="CharacterSpacing" Value="140" />
+        <Setter Property="CharacterSpacing" Value="60" />
         <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
         <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="StatValueStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
         <Setter Property="FontSize" Value="28" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0,0,0,4" />
     </Style>
 
     <!-- Metadata line on a transcript card: time, duration, speed, radio. -->
     <Style x:Key="MetaTextStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{StaticResource TextDimBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -81,7 +69,6 @@
     <!-- The transcript itself. Monospace-ish sizing is avoided deliberately;
          this is prose and reads better in the UI font. -->
     <Style x:Key="TranscriptTextStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{StaticResource BodyFont}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -126,26 +113,13 @@
 
     <!-- ===== Buttons ===== -->
 
-    <!--
-        Buttons carry the display face with a little letter spacing, as on the
-        website.
-
-        The website also draws every button as an outline that turns copper on
-        hover, never a filled block. That is not done here yet: the fill and the
-        rounded corner are unchanged, because switching to outlines would change
-        how prominent every action in the app looks, and the hover colour needs
-        a full ControlTemplate rather than a setter. Worth doing deliberately,
-        not as a side effect of changing the font.
-    -->
     <Style x:Key="PrimaryButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="{StaticResource AccentBrush}" />
         <Setter Property="Foreground" Value="#FFFFFF" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="16,8" />
-        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="CharacterSpacing" Value="60" />
     </Style>
 
     <Style x:Key="SuccessButtonStyle" TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">

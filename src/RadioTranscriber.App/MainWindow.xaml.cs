@@ -281,16 +281,28 @@ public sealed partial class MainWindow : Window
 
             try
             {
-                await MonitoringService.Instance.StopAsync();
+                // Bounded. Without the timeout a teardown that hangs -- a clip
+                // that never finishes, a native call that does not return --
+                // leaves the window cancelled and never reclosed, and an app
+                // that will not close is worse than one that crashes on the way
+                // out. The database is closed by the Closed handler regardless,
+                // so giving up here costs an unfinished clip, not data.
+                await MonitoringService.Instance.StopAsync()
+                    .WaitAsync(TimeSpan.FromSeconds(20));
             }
             catch (Exception ex)
             {
-                // A failure to stop cleanly must not strand the window open.
                 App.LogShutdownProblem("stopping monitoring", ex);
             }
-
-            _shutdownComplete = true;
-            Close();
+            finally
+            {
+                // Unconditional, in finally, and after the catch: whatever
+                // happened above, the second pass must be allowed through.
+                // Every way of leaving this block has to end in the window
+                // actually closing.
+                _shutdownComplete = true;
+                Close();
+            }
         };
 
         MonitoringService.Instance.StateChanged += () => DispatcherQueue.TryEnqueue(() =>

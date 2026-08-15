@@ -11,7 +11,16 @@ to the user's machine.
 
 ## Fonts
 
-Both font families are bundled under the **SIL Open Font License, Version 1.1**.
+> **Not currently shipped in the application.** Both families were used in the
+> interface for a day and reverted — the system font reads better for
+> transcripts, which is what the app is for. The files live in `brand/fonts/`
+> at the repository root, deliberately outside the app's `Assets` folder, since
+> the Windows App SDK globs that folder into every package. They are kept for
+> the HTML reports, which embed them subset and base64-encoded so a digest
+> opened offline still carries the branding. The notices below therefore apply
+> to the exported reports, not to the installed application.
+
+Both font families are used under the **SIL Open Font License, Version 1.1**.
 The OFL permits bundling, redistribution and sale with software. What it asks in
 return is that the copyright notice and the licence travel with the font, that
 the fonts are not sold on their own, and that any modified version is not

@@ -91,24 +91,23 @@
     <None Include="Assets\AppIcon.ico" />
 
     <!--
-      Brand fonts, shipped with the app rather than assumed to be installed.
+      The brand fonts live in brand\fonts at the repository root, not here.
 
-      Content, not None: a font referenced as ms-appx:///Assets/Fonts/... only
-      resolves if it is packaged, and a missing one does not fail loudly. XAML
-      silently falls back to the system font, so the app would simply look
-      wrong on a machine that is not this one.
+      They were shipped and used in the interface for a day, then reverted:
+      reading transcripts is what this app is for, and the system font is
+      easier to read than either brand face.
 
-      Only the three faces the brand actually uses: Tektur Regular for
-      headings and labels, Outfit Regular and Bold for body text. The variable
-      fonts are deliberately not shipped, since WinUI would only ever render
-      one instance of them anyway.
+      Keeping them anywhere under Assets was not enough to stop them shipping.
+      The Windows App SDK adds its own glob over that folder for MSIX
+      packaging, so they were still copied into every build after the explicit
+      Content entries were removed. Moving them out is also the more honest
+      description: they are brand source material, not application assets.
 
-      The licences sit beside them. The OFL permits bundling in and selling
-      with software, and asks in return that the copyright notice and licence
-      travel with the font. See THIRD-PARTY-NOTICES.md at the repository root.
+      The HTML reports still want them, and embed them subset and base64
+      encoded in their own CSS, so nothing needs them at runtime.
+
+      (XML comments cannot contain a double hyphen, hence the prose style.)
     -->
-    <Content Include="Assets\Fonts\*.ttf" />
-    <Content Include="Assets\Fonts\*.txt" />
   </ItemGroup>
 
   <!--
