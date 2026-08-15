@@ -181,6 +181,46 @@ public sealed class TranscriptionRepository(Database database)
     }
 
     /// <summary>
+    /// One stored transcription by its recording's filename, or null.
+    /// </summary>
+    /// <remarks>
+    /// Exists so a caller that has just processed a recording can fetch back
+    /// exactly that row. The Dashboard used to approximate this with
+    /// GetRecent(1) -- "the newest row" -- which is only the same thing when
+    /// recordings are saved in the order they were recorded. They frequently
+    /// are not: recorded_at comes from the filename, while rows are saved in
+    /// the order transcription finishes, and several recordings settle in the
+    /// watched folder at once. Measured on real data, 46 of 60 consecutive
+    /// saves were out of chronological order, and each one made the feed
+    /// re-insert whatever was already at the top.
+    ///
+    /// Filenames are unique: the recorder appends a version counter when two
+    /// calls land in the same second, which is why RecordingFilename parses one.
+    /// </remarks>
+    public StoredTranscription? GetByFileName(string fileName)
+    {
+        const string sql = """
+            SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
+                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   t.audio_path, t.audio_expired,
+                   (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
+                    ORDER BY CASE a.priority
+                        WHEN 'High' THEN 3 WHEN 'Medium' THEN 2 WHEN 'Low' THEN 1 ELSE 0 END DESC
+                    LIMIT 1)
+            FROM transcriptions t
+            LEFT JOIN talkgroups g ON g.talkgroup_id = t.talkgroup_id
+            LEFT JOIN radios r     ON r.radio_id     = t.radio_id
+            WHERE t.filename = $filename
+            LIMIT 1;
+            """;
+
+        using var command = database.CreateCommand(sql);
+        command.Parameters.AddWithValue("$filename", fileName);
+
+        return ReadTranscriptions(command).FirstOrDefault();
+    }
+
+    /// <summary>
     /// Everything the Transcripts page can filter by.
     /// </summary>
     /// <param name="To">Inclusive: the whole of that day is included.</param>

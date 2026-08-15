@@ -11,32 +11,69 @@ public sealed partial class DashboardPage : Page
 {
     private const int FeedLength = 12;
 
-    public DashboardPage()
+    public DashboardPage() => InitializeComponent();
+
+    /// <summary>
+    /// Subscribes to the monitoring service while this page is on screen.
+    /// </summary>
+    /// <remarks>
+    /// Paired with <see cref="OnNavigatedFrom"/> deliberately. These used to be
+    /// attached in the constructor and detached on Unloaded, which are not
+    /// reliably paired: Unloaded is a visual-tree event, and a Frame can hold a
+    /// page in its back stack or skip Unloaded altogether. Every visit that
+    /// missed it left another live subscription behind, so the next call to
+    /// arrive was prepended once per leaked subscription -- the same
+    /// transmission appearing four times over, identical down to the second.
+    ///
+    /// Navigating away and back is ordinary use, so this got worse the longer
+    /// the app was used.
+    ///
+    /// The detach before each attach is belt and braces. It costs nothing, and
+    /// it makes a double subscription impossible even if these two ever stop
+    /// being paired for some reason no one has thought of yet.
+    /// </remarks>
+    protected override void OnNavigatedTo(NavigationEventArgs e)
     {
-        InitializeComponent();
+        base.OnNavigatedTo(e);
 
         var monitor = MonitoringService.Instance;
+
+        monitor.Processed -= OnProcessed;
+        monitor.Problem -= OnProblem;
+        monitor.StateChanged -= UpdateButtons;
+
         monitor.Processed += OnProcessed;
         monitor.Problem += OnProblem;
         monitor.StateChanged += UpdateButtons;
 
-        // Unsubscribing matters: the service outlives the page, so leaving
-        // these attached would keep every visited Dashboard alive and its
-        // handlers firing against dead UI elements.
-        Unloaded += (_, _) =>
-        {
-            monitor.Processed -= OnProcessed;
-            monitor.Problem -= OnProblem;
-            monitor.StateChanged -= UpdateButtons;
-        };
-    }
-
-    protected override void OnNavigatedTo(NavigationEventArgs e)
-    {
-        base.OnNavigatedTo(e);
         Refresh();
         UpdateButtons();
     }
+
+    /// <summary>
+    /// Detaches on the way out. The service outlives the page, so a handler
+    /// left attached fires against dead UI elements and keeps the page alive.
+    /// </summary>
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        base.OnNavigatedFrom(e);
+
+        var monitor = MonitoringService.Instance;
+
+        monitor.Processed -= OnProcessed;
+        monitor.Problem -= OnProblem;
+        monitor.StateChanged -= UpdateButtons;
+    }
+
+    /// <summary>
+    /// The rows behind the feed cards, in the same order.
+    /// </summary>
+    /// <remarks>
+    /// Kept alongside because the cards are built visual trees, not bound data,
+    /// so there is no way to ask a card when its call was recorded -- and that
+    /// is exactly what deciding where to insert the next one requires.
+    /// </remarks>
+    private readonly List<Core.Data.StoredTranscription> _feed = [];
 
     private void Refresh()
     {
@@ -53,10 +90,13 @@ public sealed partial class DashboardPage : Page
         BuildStatCards(totals);
 
         FeedItems.Items.Clear();
+        _feed.Clear();
+
         var recent = App.Repository.GetRecent(FeedLength);
 
         foreach (var row in recent)
         {
+            _feed.Add(row);
             FeedItems.Items.Add(CardFactory.TranscriptCard(row));
         }
 
@@ -64,22 +104,50 @@ public sealed partial class DashboardPage : Page
     }
 
     /// <summary>
-    /// Adds a newly transcribed call to the top of the feed.
+    /// Adds a newly transcribed call to the feed, in the right place.
     /// </summary>
     /// <remarks>
-    /// Prepending one card rather than reloading the whole list: a full refresh
+    /// Inserting one card rather than reloading the whole list: a full refresh
     /// on every transmission would throw away the user's scroll position and
     /// any text they had selected, several times a minute during busy traffic.
+    ///
+    /// Two things here were wrong and produced the same visible fault -- one
+    /// call appearing over and over.
+    ///
+    /// It fetched GetRecent(1), "the newest row in the database", as a stand-in
+    /// for "the row just transcribed". Those only agree when recordings are
+    /// saved in the order they were recorded, and they usually are not:
+    /// recorded_at comes from the filename while rows are saved as
+    /// transcription finishes, and several recordings settle in the watched
+    /// folder at once. On real data 46 of 60 consecutive saves were out of
+    /// order, so nearly every completed call re-inserted whatever was already
+    /// at the top. Starting monitoring on a backlog made it unmistakable.
+    ///
+    /// It also always inserted at position 0, which would push an older call
+    /// above newer ones in a feed that claims to be most recent first.
     /// </remarks>
     private void OnProcessed(ProcessedRecording result)
     {
         EmptyFeedText.Visibility = Visibility.Collapsed;
 
-        var stored = App.Repository.GetRecent(1);
-        if (stored.Count > 0)
+        var stored = App.Repository.GetByFileName(result.Recording.Metadata.FileName);
+
+        if (stored is not null)
         {
-            FeedItems.Items.Insert(0, CardFactory.TranscriptCard(stored[0]));
-            while (FeedItems.Items.Count > FeedLength) FeedItems.Items.RemoveAt(FeedItems.Items.Count - 1);
+            // Where it goes is decided in Core, where it can be tested.
+            var index = Core.Data.RecentFeed.PlaceFor(_feed, stored, FeedLength);
+
+            if (index >= 0)
+            {
+                _feed.Insert(index, stored);
+                FeedItems.Items.Insert(index, CardFactory.TranscriptCard(stored));
+
+                while (_feed.Count > FeedLength)
+                {
+                    _feed.RemoveAt(_feed.Count - 1);
+                    FeedItems.Items.RemoveAt(FeedItems.Items.Count - 1);
+                }
+            }
         }
 
         var totals = App.Repository.GetTotals();
