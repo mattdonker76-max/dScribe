@@ -195,8 +195,19 @@ public sealed partial class MainWindow : Window
 
     private TrayIcon? _tray;
 
-    /// <summary>True once Exit was chosen, so closing really closes.</summary>
-    private bool _reallyExiting;
+    /// <summary>True once Exit was chosen from the tray menu.</summary>
+    private bool _exitRequested;
+
+    /// <summary>
+    /// True once monitoring has been stopped and the window may close.
+    /// </summary>
+    /// <remarks>
+    /// Two flags rather than one because closing now happens in two passes.
+    /// The first cancels the close, stops monitoring properly, and asks to
+    /// close again; the second is allowed through. Without the second flag the
+    /// teardown would restart on every pass and never finish.
+    /// </remarks>
+    private bool _shutdownComplete;
 
     /// <summary>
     /// Creates the tray icon and redirects the close button to it.
@@ -224,25 +235,62 @@ public sealed partial class MainWindow : Window
 
         _tray.ExitRequested += () => DispatcherQueue.TryEnqueue(() =>
         {
-            _reallyExiting = true;
+            _exitRequested = true;
             Close();
         });
 
-        AppWindow.Closing += (_, e) =>
+        // Async on purpose. Monitoring has to stop before the window goes away,
+        // and stopping means waiting for the clip in flight and releasing the
+        // model -- work that has to be awaited, not blocked on.
+        //
+        // It used to be blocked on, from the window's Closed handler, via
+        // Task.Run(StopAsync).Wait(). That put StopAsync on a threadpool thread,
+        // so the StateChanged it raises fired there too, and any subscriber
+        // touching UI without marshalling threw RPC_E_WRONG_THREAD and killed
+        // the process mid-shutdown. It also took Database.Dispose with it,
+        // since that came after the throwing call in the same handler.
+        //
+        // Cancelling and re-closing is the standard shape for this: a Closing
+        // handler cannot be awaited by the framework, so the first pass stops
+        // the work and asks to close again, and the second pass is let through.
+        AppWindow.Closing += async (_, e) =>
         {
             // Saved on the way out whichever path this is. Hiding to the tray
             // is how the window is usually "closed", so only saving on a real
             // exit would mean the position was almost never recorded.
             SaveBounds();
 
-            if (_reallyExiting) return;
-            if (!AppSettings.Load().MinimizeToTray) return;
+            // Second pass: teardown already done, let it close.
+            if (_shutdownComplete) return;
 
-            // Cancel the close and hide instead. Monitoring keeps running,
-            // which is the whole point.
+            var exiting = _exitRequested || !AppSettings.Load().MinimizeToTray;
+
+            if (!exiting)
+            {
+                // Cancel the close and hide instead. Monitoring keeps running,
+                // which is the whole point.
+                e.Cancel = true;
+                AppWindow.Hide();
+                UpdateTrayTooltip();
+                return;
+            }
+
+            // Cancel must be set before the first await, while the framework is
+            // still looking at it.
             e.Cancel = true;
-            AppWindow.Hide();
-            UpdateTrayTooltip();
+
+            try
+            {
+                await MonitoringService.Instance.StopAsync();
+            }
+            catch (Exception ex)
+            {
+                // A failure to stop cleanly must not strand the window open.
+                App.LogShutdownProblem("stopping monitoring", ex);
+            }
+
+            _shutdownComplete = true;
+            Close();
         };
 
         MonitoringService.Instance.StateChanged += () => DispatcherQueue.TryEnqueue(() =>

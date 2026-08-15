@@ -33,6 +33,56 @@ public partial class App : Application
     /// </remarks>
     public static MainWindow? Main { get; private set; }
 
+    /// <summary>
+    /// Runs one cleanup step, recording rather than propagating any failure.
+    /// </summary>
+    /// <remarks>
+    /// Shutdown is the worst place for an exception to travel. There is no UI
+    /// left to report it, the user has already gone, and anything after it in
+    /// the sequence silently does not happen.
+    /// </remarks>
+    private static void Shutdown(string what, Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            LogShutdownProblem(what, ex);
+        }
+    }
+
+    /// <summary>
+    /// Records a shutdown failure where it can be found afterwards.
+    /// </summary>
+    /// <remarks>
+    /// The same file the unhandled handler writes. A shutdown fault leaves no
+    /// other trace: the process is going away, so a status message has nobody
+    /// to show it to.
+    /// </remarks>
+    public static void LogShutdownProblem(string what, Exception ex)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(CrashLogPath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+            File.AppendAllText(CrashLogPath,
+                $"""
+
+                ===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====
+                Shutdown step failed: {what}
+                {ex}
+
+                """);
+        }
+        catch (Exception)
+        {
+            // Nothing sensible left to do while the process is going away.
+        }
+    }
+
     /// <summary>Where crash details are written.</summary>
     public static string CrashLogPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath) ?? ".", "crash.log");
@@ -106,18 +156,32 @@ public partial class App : Application
         Main = new MainWindow();
         _window = Main;
 
+        // Every step is isolated, because they used to share a fate.
+        //
+        // This ran as five bare statements. MonitoringService.Stop threw
+        // RPC_E_WRONG_THREAD during shutdown, and because Database.Dispose came
+        // after it in the same block, the database was never closed: the
+        // write-ahead log was still sitting there at three quarters of a
+        // megabyte afterwards. Nothing recorded that either, so it went
+        // unnoticed until a crash log was read for an unrelated reason.
+        //
+        // Each of these is independent cleanup. One failing says nothing about
+        // whether the next should run, and the database close is the one that
+        // must happen whatever else went wrong.
         _window.Closed += (_, _) =>
         {
-            // Remove the tray icon first; a leftover icon that does nothing
-            // until the user hovers over it is a common and irritating bug.
-            Main?.DisposeTray();
-            Services.DigestScheduler.Instance.Stop();
-            Services.BackupScheduler.Instance.Stop();
+            // The tray icon goes first; a leftover icon that does nothing until
+            // the user hovers over it is a common and irritating bug.
+            Shutdown("removing the tray icon", () => Main?.DisposeTray());
+            Shutdown("stopping the digest scheduler", Services.DigestScheduler.Instance.Stop);
+            Shutdown("stopping the backup scheduler", Services.BackupScheduler.Instance.Stop);
 
-            // Stop transcribing before closing the database, or an in-flight
-            // save would fail on a disposed connection.
-            Services.MonitoringService.Instance.Stop();
-            Database.Dispose();
+            // Normally a no-op by now: the window's Closing handler stops
+            // monitoring properly, awaited, before allowing the close. This
+            // stays as a backstop for any path that reaches Closed without it.
+            Shutdown("stopping monitoring", Services.MonitoringService.Instance.Stop);
+
+            Shutdown("closing the database", Database.Dispose);
         };
 
         _window.Activate();

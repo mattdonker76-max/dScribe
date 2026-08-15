@@ -36,15 +36,20 @@ public sealed partial class DashboardPage : Page
     {
         base.OnNavigatedTo(e);
 
+        // The queue is captured while we are certainly on the UI thread. The
+        // handlers below can arrive on any thread, and asking a page for its
+        // DispatcherQueue from the wrong one is not something to rely on.
+        _ui = DispatcherQueue;
+
         var monitor = MonitoringService.Instance;
 
-        monitor.Processed -= OnProcessed;
-        monitor.Problem -= OnProblem;
-        monitor.StateChanged -= UpdateButtons;
+        monitor.Processed -= OnProcessedFromService;
+        monitor.Problem -= OnProblemFromService;
+        monitor.StateChanged -= OnStateChangedFromService;
 
-        monitor.Processed += OnProcessed;
-        monitor.Problem += OnProblem;
-        monitor.StateChanged += UpdateButtons;
+        monitor.Processed += OnProcessedFromService;
+        monitor.Problem += OnProblemFromService;
+        monitor.StateChanged += OnStateChangedFromService;
 
         Refresh();
         UpdateButtons();
@@ -60,9 +65,51 @@ public sealed partial class DashboardPage : Page
 
         var monitor = MonitoringService.Instance;
 
-        monitor.Processed -= OnProcessed;
-        monitor.Problem -= OnProblem;
-        monitor.StateChanged -= UpdateButtons;
+        monitor.Processed -= OnProcessedFromService;
+        monitor.Problem -= OnProblemFromService;
+        monitor.StateChanged -= OnStateChangedFromService;
+    }
+
+    private Microsoft.UI.Dispatching.DispatcherQueue? _ui;
+
+    // -----------------------------------------------------------------------
+    // Every handler the service can raise arrives here first, and is put back
+    // on the UI thread before it touches anything.
+    //
+    // Marshalled on this side rather than inside the service, deliberately. A
+    // background service that dispatches to a UI thread has to know there is
+    // one, and it silently becomes every future subscriber's assumption --
+    // which is precisely the trap that was set here. Whoever owns the controls
+    // owns getting to the right thread to touch them.
+    //
+    // This was not theoretical. StateChanged reached UpdateButtons on a
+    // threadpool thread during shutdown, setting IsEnabled threw
+    // RPC_E_WRONG_THREAD, and the process died mid-close taking the database
+    // close with it. Two recordings were quarantined because they were being
+    // decoded while the app tore itself down.
+    //
+    // Named methods rather than lambdas because a lambda cannot be unsubscribed
+    // -- each mention creates a new delegate, so the "-=" above would silently
+    // remove nothing and the handlers would stack up on every visit.
+    // -----------------------------------------------------------------------
+
+    private void OnStateChangedFromService() => OnUiThread(UpdateButtons);
+
+    private void OnProcessedFromService(ProcessedRecording result) =>
+        OnUiThread(() => OnProcessed(result));
+
+    private void OnProblemFromService(string message) =>
+        OnUiThread(() => OnProblem(message));
+
+    private void OnUiThread(Action action)
+    {
+        var queue = _ui;
+        if (queue is null) return;
+
+        // Already there on the common path, so do not pay for a round trip or
+        // delay the update by a frame.
+        if (queue.HasThreadAccess) action();
+        else queue.TryEnqueue(() => action());
     }
 
     /// <summary>
