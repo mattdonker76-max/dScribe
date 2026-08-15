@@ -18,6 +18,20 @@ using RadioTranscriber.Core.Recordings;
 
 namespace RadioTranscriber.App.Services;
 
+/// <summary>What monitoring is doing, in the order it happens.</summary>
+public enum MonitoringPhase
+{
+    Idle,
+
+    /// <summary>Reading gigabytes of model off disk and onto the GPU.</summary>
+    LoadingModel,
+
+    Running,
+
+    /// <summary>Waiting for the clip in flight before releasing the model.</summary>
+    Stopping,
+}
+
 public sealed class MonitoringService
 {
     private static readonly Lazy<MonitoringService> Shared = new(() => new MonitoringService());
@@ -35,6 +49,29 @@ public sealed class MonitoringService
 
     public bool IsRunning { get; private set; }
     public string? LoadedModel { get; private set; }
+
+    /// <summary>
+    /// What monitoring is doing, for the status bar.
+    /// </summary>
+    /// <remarks>
+    /// Owned here rather than by the page that started it, because monitoring
+    /// can be started three ways -- the Dashboard button, the tray menu, and
+    /// automatically at launch -- and only the first of those was reporting
+    /// anything. Loading the model is the app's one genuinely slow moment, so
+    /// the two silent paths were the ones where the app looked hung.
+    ///
+    /// A phase rather than a string: what to call it, and what colour to draw
+    /// it, are decisions for the window, not for a service.
+    /// </remarks>
+    public MonitoringPhase Phase { get; private set; } = MonitoringPhase.Idle;
+
+    private void SetPhase(MonitoringPhase phase)
+    {
+        if (Phase == phase) return;
+
+        Phase = phase;
+        StateChanged?.Invoke();
+    }
 
     /// <summary>
     /// The loaded engine, or null when monitoring is not running.
@@ -122,6 +159,11 @@ public sealed class MonitoringService
             return;
         }
 
+        // Announced before the slow part, not after. This is the only moment
+        // the app makes the user wait, and until now two of the three ways to
+        // reach it said nothing at all while it happened.
+        SetPhase(MonitoringPhase.LoadingModel);
+
         try
         {
             var modelFolder = settings.EffectiveModelFolder;
@@ -139,6 +181,9 @@ public sealed class MonitoringService
         }
         catch (Exception ex)
         {
+            // Back to idle, or the status bar would sit on "Loading model"
+            // forever while the error is reported somewhere else.
+            SetPhase(MonitoringPhase.Idle);
             Problem?.Invoke(ex.Message);
             return;
         }
@@ -213,6 +258,7 @@ public sealed class MonitoringService
         _pumpTask = Task.Run(() => pipeline.RunAsync(_watcher, _cancellation.Token));
 
         IsRunning = true;
+        SetPhase(MonitoringPhase.Running);
         StateChanged?.Invoke();
     }
 
@@ -296,6 +342,7 @@ public sealed class MonitoringService
         // Cleared first, so the UI disables Stop immediately and a second click
         // cannot start a parallel teardown.
         IsRunning = false;
+        SetPhase(MonitoringPhase.Stopping);
         StateChanged?.Invoke();
 
         _cancellation?.Cancel();
@@ -333,6 +380,7 @@ public sealed class MonitoringService
         _cancellation = null;
 
         LoadedModel = null;
+        SetPhase(MonitoringPhase.Idle);
         StateChanged?.Invoke();
     }
 

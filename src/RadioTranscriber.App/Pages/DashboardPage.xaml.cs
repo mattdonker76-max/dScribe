@@ -173,11 +173,19 @@ public sealed partial class DashboardPage : Page
             // so it should not be shouting for attention.
             pending > 0 ? "WarningBrush" : "TextDimBrush"));
 
-        StatCards.Items.Add(CardFactory.StatCard("Calls", $"{totals.Transcriptions:N0}", "AccentBrush"));
+        // Only the two numbers that mean something are coloured.
+        //
+        // Pending amber says the app is behind; alerts red says something was
+        // said that you asked to know about. A count of calls, talkgroups or
+        // units is neither good nor bad, so colouring them spent the reader's
+        // attention on decoration and left five of six cards competing. Worse,
+        // it put three near-identical warm colours in a row once the palette
+        // became copper, so the two that do carry meaning stopped standing out.
+        StatCards.Items.Add(CardFactory.StatCard("Calls", $"{totals.Transcriptions:N0}", "TextPrimaryBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Audio", UiHelpers.Duration(totals.AudioSeconds), "TextPrimaryBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Alerts", $"{totals.Alerts:N0}", "AlertHighBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "SuccessBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "WarningBrush"));
+        StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "TextPrimaryBrush"));
+        StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "TextPrimaryBrush"));
     }
 
     /// <summary>
@@ -193,27 +201,24 @@ public sealed partial class DashboardPage : Page
 
     private void OnProblem(string message) => SetStatus(message, "AlertHighBrush");
 
+    /// <summary>
+    /// Enables the buttons for the current state. The status bar is not this
+    /// page's to write: the window reports the monitoring phase, because
+    /// monitoring can also be started from the tray or automatically at launch,
+    /// and this page is not open in either case.
+    /// </summary>
     private void UpdateButtons()
     {
         var running = MonitoringService.Instance.IsRunning;
         StartButton.IsEnabled = !running;
         StopButton.IsEnabled = running;
-
-        if (running)
-        {
-            var model = MonitoringService.Instance.LoadedModel;
-            SetStatus($"Monitoring{(model is null ? "" : $" - {model}")}", "SuccessBrush");
-        }
-        else
-        {
-            SetStatus("Idle");
-        }
     }
 
     private async void OnStartClick(object sender, RoutedEventArgs e)
     {
+        // No status set here: the service announces the model load itself, so
+        // the tray and auto-start paths report it too.
         StartButton.IsEnabled = false;
-        SetStatus("Loading model...", "WarningBrush");
 
         await MonitoringService.Instance.StartAsync(DispatcherQueue);
 
@@ -233,7 +238,6 @@ public sealed partial class DashboardPage : Page
     {
         StartButton.IsEnabled = false;
         StopButton.IsEnabled = false;
-        SetStatus("Stopping...", "WarningBrush");
 
         await MonitoringService.Instance.StopAsync();
 

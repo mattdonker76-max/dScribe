@@ -20,15 +20,27 @@ public static class UiHelpers
     /// <summary>
     /// The colour for a talkgroup category, matching the importer's categories.
     /// </summary>
+    /// <remarks>
+    /// Every colour comes from Palette.xaml. It used to borrow whatever brush
+    /// happened to be the right shade - the accent for Sheriff, the alert red
+    /// for Fire - and hardcode raw hex for the rest. Both are traps. The
+    /// borrowed ones silently repaint when the brush they borrowed changes,
+    /// which is how Sheriff turned copper the moment the accent became the
+    /// brand colour, putting the brand somewhere it means something else. The
+    /// hardcoded ones simply cannot be found when the palette is edited.
+    ///
+    /// The values are unchanged: the Category entries in Palette.xaml already
+    /// held exactly these colours, unused, since the day they were written.
+    /// </remarks>
     public static Brush CategoryBrush(string? category) => category switch
     {
-        "Sheriff" => Brush("AccentBrush"),
-        "Police" => new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xFF, 0x19, 0x9E, 0x70)),
-        "Fire" => Brush("AlertHighBrush"),
-        "EMS" => new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xFF, 0xD5, 0x51, 0x81)),
-        "Public Works" => Brush("WarningBrush"),
-        "Government" => new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(0xFF, 0x90, 0x85, 0xE9)),
-        _ => Brush("TextDimBrush"),
+        "Sheriff" => Brush("CategorySheriffBrush"),
+        "Police" => Brush("CategoryPoliceBrush"),
+        "Fire" => Brush("CategoryFireBrush"),
+        "EMS" => Brush("CategoryEmsBrush"),
+        "Public Works" => Brush("CategoryPublicWorksBrush"),
+        "Government" => Brush("CategoryGovernmentBrush"),
+        _ => Brush("CategoryOtherBrush"),
     };
 
     public static Brush PriorityBrush(AlertPriority priority) => priority switch

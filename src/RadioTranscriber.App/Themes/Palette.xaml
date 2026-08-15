@@ -97,6 +97,22 @@
     <SolidColorBrush x:Key="AlertMediumBrush" Color="{StaticResource AlertMediumColor}" />
     <SolidColorBrush x:Key="AlertLowBrush" Color="{StaticResource AlertLowColor}" />
 
+    <!-- The category colours above had no brushes, so nothing could reference
+         them: UiHelpers borrowed unrelated brushes for three categories and
+         hardcoded raw hex for the other three, which is exactly what the note
+         at the top of this file forbids.
+
+         It mattered rather than being untidy. Sheriff borrowed AccentBrush, so
+         changing the accent to the brand copper silently repainted a category
+         marker and put the brand colour somewhere it means something else. -->
+    <SolidColorBrush x:Key="CategorySheriffBrush" Color="{StaticResource CategorySheriffColor}" />
+    <SolidColorBrush x:Key="CategoryPoliceBrush" Color="{StaticResource CategoryPoliceColor}" />
+    <SolidColorBrush x:Key="CategoryFireBrush" Color="{StaticResource CategoryFireColor}" />
+    <SolidColorBrush x:Key="CategoryEmsBrush" Color="{StaticResource CategoryEmsColor}" />
+    <SolidColorBrush x:Key="CategoryPublicWorksBrush" Color="{StaticResource CategoryPublicWorksColor}" />
+    <SolidColorBrush x:Key="CategoryGovernmentBrush" Color="{StaticResource CategoryGovernmentColor}" />
+    <SolidColorBrush x:Key="CategoryOtherBrush" Color="{StaticResource CategoryOtherColor}" />
+
     <!-- ===== Typography =====
          Shipped with the app rather than assumed present. The "#Family" suffix
          names the family inside the file; without it the reference resolves to

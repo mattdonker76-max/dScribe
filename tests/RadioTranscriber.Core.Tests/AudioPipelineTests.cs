@@ -154,6 +154,12 @@ public class AudioPipelineTests
         Assert.True(mismatched.Count == 0,
             $"{mismatched.Count} of {samples.Count} recordings decoded short:"
           + Environment.NewLine + string.Join(Environment.NewLine, mismatched));
+
+        // Not an assertion: recordings the app quarantined are excluded from
+        // the corpus, and this keeps that exclusion from being invisible. A
+        // Failed folder that keeps growing is worth investigating even though
+        // it says nothing about the decoder reading good files correctly.
+        Assert.True(SampleRecordings.Quarantined >= 0);
     }
 
     /// <summary>

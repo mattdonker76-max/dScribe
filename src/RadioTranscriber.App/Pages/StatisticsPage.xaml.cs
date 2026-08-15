@@ -25,11 +25,13 @@ public sealed partial class StatisticsPage : Page
             : $"{totals.Earliest:d MMM yyyy} to {totals.Latest:d MMM yyyy}";
 
         StatCards.Items.Clear();
-        StatCards.Items.Add(CardFactory.StatCard("Calls", $"{totals.Transcriptions:N0}", "AccentBrush"));
+        // Same reasoning as the Dashboard: only alerts carries meaning here, so
+        // only alerts is coloured. See the note there.
+        StatCards.Items.Add(CardFactory.StatCard("Calls", $"{totals.Transcriptions:N0}", "TextPrimaryBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Audio", UiHelpers.Duration(totals.AudioSeconds), "TextPrimaryBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Alerts", $"{totals.Alerts:N0}", "AlertHighBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "SuccessBrush"));
-        StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "WarningBrush"));
+        StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "TextPrimaryBrush"));
+        StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "TextPrimaryBrush"));
 
         // Average call length is more useful than total audio alone: it tells
         // you what kind of traffic this system carries.

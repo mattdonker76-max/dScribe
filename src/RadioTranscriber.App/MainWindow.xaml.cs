@@ -245,8 +245,11 @@ public sealed partial class MainWindow : Window
             UpdateTrayTooltip();
         };
 
-        MonitoringService.Instance.StateChanged += () =>
-            DispatcherQueue.TryEnqueue(UpdateTrayTooltip);
+        MonitoringService.Instance.StateChanged += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            UpdateTrayTooltip();
+            ShowMonitoringStatus();
+        });
 
         UpdateTrayTooltip();
     }
@@ -379,5 +382,44 @@ public sealed partial class MainWindow : Window
         StatusText.Text = text;
         StatusText.Foreground = (Brush)Application.Current.Resources[brushKey];
         StatusDot.Fill = (Brush)Application.Current.Resources[brushKey];
+    }
+
+    /// <summary>
+    /// Puts the monitoring phase in the status bar, however it was started.
+    /// </summary>
+    /// <remarks>
+    /// Here rather than on the Dashboard because monitoring can start three
+    /// ways -- that page's button, the tray menu, and automatically at launch
+    /// -- and only the first reported anything. Loading the model is the app's
+    /// one genuinely slow moment, so the two silent paths were exactly the ones
+    /// where it looked hung.
+    ///
+    /// Naming and colouring the phase is this window's job; the service only
+    /// says which phase it is in.
+    /// </remarks>
+    private void ShowMonitoringStatus()
+    {
+        var monitor = MonitoringService.Instance;
+
+        switch (monitor.Phase)
+        {
+            case MonitoringPhase.LoadingModel:
+                SetStatus("Loading model...", "WarningBrush");
+                break;
+
+            case MonitoringPhase.Running:
+                SetStatus(
+                    monitor.LoadedModel is null ? "Monitoring" : $"Monitoring - {monitor.LoadedModel}",
+                    "SuccessBrush");
+                break;
+
+            case MonitoringPhase.Stopping:
+                SetStatus("Stopping...", "WarningBrush");
+                break;
+
+            default:
+                SetStatus("Idle");
+                break;
+        }
     }
 }

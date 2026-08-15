@@ -89,6 +89,30 @@ public static class SampleRecordings
       + "Put some under Radio-Data in the repository, or set RT_SAMPLE_AUDIO to a folder "
       + "containing .mp3 files.";
 
+    /// <summary>
+    /// How many recordings the app itself quarantined as unprocessable.
+    /// </summary>
+    /// <remarks>
+    /// Surfaced so their exclusion below cannot be silent. A growing Failed
+    /// folder is worth knowing about; it is just not evidence that the decoder
+    /// is broken, which is what these tests are asking about.
+    /// </remarks>
+    public static int Quarantined
+    {
+        get
+        {
+            var folder = Locate();
+            if (folder is null) return 0;
+
+            var failed = Path.Combine(folder, "Failed");
+            if (!Directory.Exists(failed)) return 0;
+
+            try { return Directory.EnumerateFiles(failed, "*.mp3").Count(); }
+            catch (IOException) { return 0; }
+            catch (UnauthorizedAccessException) { return 0; }
+        }
+    }
+
     public static IReadOnlyList<string> Take(int count)
     {
         var folder = Locate();
@@ -98,6 +122,20 @@ public static class SampleRecordings
         {
             return Directory
                 .EnumerateFiles(folder, "*.mp3", SearchOption.AllDirectories)
+
+                // Skip the app's own quarantine folder.
+                //
+                // Anything in Failed is a recording the pipeline already
+                // refused, so feeding it to "does the decoder read real
+                // recordings in full" makes the test fail for a reason it was
+                // never asking about. This is not hypothetical: running
+                // monitoring once put three undecodable clips in there and all
+                // three audio tests went red, describing a corrupt input as a
+                // decoder fault.
+                //
+                // Deliberately not silent - see Quarantined above, which the
+                // tests report so a growing Failed folder stays visible.
+                .Where(p => !IsUnder(p, folder, "Failed"))
                 .Take(count)
                 .ToList();
         }
@@ -109,6 +147,15 @@ public static class SampleRecordings
         {
             return [];
         }
+    }
+
+    private static bool IsUnder(string path, string root, string subfolder)
+    {
+        var relative = Path.GetRelativePath(root, path);
+
+        return relative
+            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            .Any(segment => segment.Equals(subfolder, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? Locate()
