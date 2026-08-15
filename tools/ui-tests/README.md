@@ -48,6 +48,15 @@ and a 2560x1600 @150%. `dpi-check.ps1` prints the live layout; the numbering
 `-Monitor` uses is `EnumDisplayMonitors` order, not the numbering in Windows
 Settings.
 
+> **That order is not stable.** On 2026-08-14 two runs an hour apart returned
+> the displays as 1, 2, 3 and then as 1, 3, 2 — same hardware, nothing
+> replugged. `EnumDisplayMonitors` makes no ordering guarantee. So
+> `-Monitor 2` does not reliably mean the same screen twice, and a result
+> recorded as "display 2 passed" may not describe the display you think.
+> Run `dpi-check.ps1` immediately before a wheel test and pick the number from
+> that run, and record the *scaling* alongside any result, since that is the
+> property that actually matters.
+
 ## Proving the wheel test can still fail
 
 The negative control is a build with DPI awareness removed. Recreate it with a
