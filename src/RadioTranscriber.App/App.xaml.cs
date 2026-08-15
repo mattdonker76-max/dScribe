@@ -91,7 +91,7 @@ public partial class App : Application
         // Before anything else, and in particular before the database is
         // opened. A second instance that got as far as opening the database
         // would already be contending with the first for it.
-        if (!Services.SingleInstance.ClaimOrHandOver("Radio Transcriber"))
+        if (!Services.SingleInstance.ClaimOrHandOver("dScribe"))
         {
             Exit();
             return;

@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -32,7 +32,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        Title = "Radio Transcriber";
+        Title = "dScribe";
         ExtendsContentIntoTitleBar = false;
 
         RestoreOrSetInitialSize();
@@ -211,7 +211,7 @@ public sealed partial class MainWindow : Window
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
         _tray = new TrayIcon(handle);
-        _tray.Show("Radio Transcriber");
+        _tray.Show("dScribe");
 
         _tray.OpenRequested += () => DispatcherQueue.TryEnqueue(RestoreFromTray);
 
@@ -294,8 +294,8 @@ public sealed partial class MainWindow : Window
         }
 
         _tray.UpdateTooltip(unacknowledged > 0
-            ? $"Radio Transcriber - {state} - {unacknowledged} unacknowledged alert(s)"
-            : $"Radio Transcriber - {state}");
+            ? $"dScribe - {state} - {unacknowledged} unacknowledged alert(s)"
+            : $"dScribe - {state}");
     }
 
     public void DisposeTray() => _tray?.Dispose();

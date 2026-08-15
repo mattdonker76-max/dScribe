@@ -1,4 +1,4 @@
-﻿# Checks that the window reopens where it was, and -- the part that matters --
+# Checks that the window reopens where it was, and -- the part that matters --
 # that it still opens somewhere visible when where it was no longer exists.
 #
 # Restoring a saved position blindly is the classic way to make an app open
@@ -93,8 +93,8 @@ function Get-Bounds {
 
     $alive = (Get-Process -Name "RadioTranscriber.App" -ErrorAction SilentlyContinue | Measure-Object).Count
 
-    $h = if ($Pid_ -gt 0) { [ByPid]::Find([uint32]$Pid_, "Radio Transcriber") }
-         else { [P.W]::FindWindow([IntPtr]::Zero, "Radio Transcriber") }
+    $h = if ($Pid_ -gt 0) { [ByPid]::Find([uint32]$Pid_, "dScribe") }
+         else { [P.W]::FindWindow([IntPtr]::Zero, "dScribe") }
 
     if ($h -eq 0) {
         if ($alive -eq 0) {
@@ -105,7 +105,7 @@ function Get-Bounds {
                 if ($last) { Write-Host ("  crash.log top frame:{0}" -f $last.Line) }
             }
         } else {
-            Write-Host "  *** process alive but no window titled 'Radio Transcriber' ***"
+            Write-Host "  *** process alive but no window titled 'dScribe' ***"
         }
         return $null
     }

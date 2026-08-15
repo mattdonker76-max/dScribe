@@ -13,7 +13,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>Install Radio Transcriber</AssemblyName>
+    <AssemblyName>Install dScribe</AssemblyName>
     <RootNamespace>RadioTranscriber.Installer</RootNamespace>
 
     <PublishSingleFile>true</PublishSingleFile>

@@ -144,7 +144,7 @@ public sealed class TrayIcon : IDisposable
         {
             var running = MonitoringService.Instance.IsRunning;
 
-            AppendMenu(menu, MF_STRING, CmdOpen, "Open Radio Transcriber");
+            AppendMenu(menu, MF_STRING, CmdOpen, "Open dScribe");
             AppendMenu(menu, MF_SEPARATOR, 0, null);
             AppendMenu(menu, MF_STRING | (running ? MF_GRAYED : 0), CmdStart, "Start monitoring");
             AppendMenu(menu, MF_STRING | (running ? 0 : MF_GRAYED), CmdStop, "Stop monitoring");

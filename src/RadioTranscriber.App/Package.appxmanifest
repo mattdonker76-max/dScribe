@@ -29,8 +29,8 @@
     Version="1.0.0.0" />
 
   <Properties>
-    <DisplayName>Radio Transcriber</DisplayName>
-    <PublisherDisplayName>Radio Transcriber</PublisherDisplayName>
+    <DisplayName>dScribe</DisplayName>
+    <PublisherDisplayName>Donker Cyber Works</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 
@@ -51,9 +51,9 @@
       EntryPoint="$targetentrypoint$">
 
       <uap:VisualElements
-        DisplayName="Radio Transcriber"
-        Description="Transcribes P25 radio traffic recorded by SDR software, with keyword alerts and searchable history."
-        BackgroundColor="transparent"
+        DisplayName="dScribe"
+        Description="Every transmission, transcribed. Turns analog and P25 radio recordings into searchable, alert-ready text on your own GPU. No cloud, no telemetry."
+        BackgroundColor="#000000"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
 
@@ -62,7 +62,9 @@
           Square71x71Logo="Assets\Square71x71Logo.png"
           Square310x310Logo="Assets\Square310x310Logo.png" />
 
-        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+        <!-- BackgroundColor above is the same black the splash art sits on, so
+             Windows does not draw a lighter frame around it. -->
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#000000" />
       </uap:VisualElements>
 
       <Extensions>
@@ -82,7 +84,7 @@
           <uap5:StartupTask
             TaskId="RadioTranscriberStartup"
             Enabled="false"
-            DisplayName="Radio Transcriber" />
+            DisplayName="dScribe" />
         </uap5:Extension>
       </Extensions>
     </Application>

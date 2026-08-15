@@ -179,13 +179,13 @@ public static class BackupArchive
     {
         var manifest = PeekManifest(archivePath)
                        ?? throw new InvalidDataException(
-                           "This does not look like a Radio Transcriber backup: its manifest is missing.");
+                           "This does not look like a dScribe backup: its manifest is missing.");
 
         if (manifest.FormatVersion > CurrentFormatVersion)
         {
             throw new InvalidDataException(
                 $"This backup was made by a newer version of the app (format {manifest.FormatVersion}). " +
-                "Update Radio Transcriber to restore it.");
+                "Update dScribe to restore it.");
         }
 
         var tempDb = Path.Combine(Path.GetTempPath(), $"rt-restore-{Guid.NewGuid():N}.db");

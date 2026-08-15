@@ -29,7 +29,7 @@
 
             <muxc:NavigationView.PaneHeader>
                 <StackPanel Margin="4,12,4,20">
-                    <TextBlock Text="Radio Transcriber"
+                    <TextBlock Text="dScribe"
                                FontSize="19"
                                FontWeight="SemiBold"
                                Foreground="{StaticResource TextPrimaryBrush}" />

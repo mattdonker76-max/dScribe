@@ -1,4 +1,4 @@
-﻿// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 // Program.cs -- Phase 1 engine prototype.
 //
 // Runs the full pipeline (decode -> trim silence -> normalize -> transcribe)
@@ -167,7 +167,7 @@ if (options.Backend == Backend.Vulkan)
 TranscriptionEngine.SelectBackend(options.Backend);
 
 Console.WriteLine("=========================================================");
-Console.WriteLine(" Radio Transcriber - engine prototype benchmark");
+Console.WriteLine(" dScribe - engine prototype benchmark");
 Console.WriteLine("=========================================================");
 Console.WriteLine($" Model     : {Path.GetFileName(modelPath)}");
 Console.WriteLine($" Backend   : {options.Backend} (requested)");

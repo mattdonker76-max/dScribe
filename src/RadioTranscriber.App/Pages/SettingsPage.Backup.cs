@@ -149,7 +149,7 @@ public sealed partial class SettingsPage
         var manifest = BackupArchive.PeekManifest(file.Path);
         if (manifest is null)
         {
-            BackupResultText.Text = "That file is not a Radio Transcriber backup.";
+            BackupResultText.Text = "That file is not a dScribe backup.";
             BackupResultText.Foreground = Brush("AlertHighBrush");
             return;
         }

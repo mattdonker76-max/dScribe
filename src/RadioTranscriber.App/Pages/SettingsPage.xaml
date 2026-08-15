@@ -163,7 +163,7 @@
                     <CheckBox x:Name="AutoStartMonitoringCheck"
                               Content="Start monitoring automatically when the app opens" />
                     <CheckBox x:Name="StartWithWindowsCheck"
-                              Content="Start Radio Transcriber when I sign in to Windows" />
+                              Content="Start dScribe when I sign in to Windows" />
 
                     <Rectangle Style="{StaticResource SeparatorStyle}" />
 

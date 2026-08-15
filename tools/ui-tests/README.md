@@ -128,6 +128,15 @@ script says the app is broken, suspect this list first.
   move crossed a scaling boundary, and the `WM_DPICHANGED` relayout repaired
   the damage before anything was measured. With two displays at the same
   scaling there is no such rescue. It now passes `SWP_NOSIZE` and moves only.
+- **`SetForegroundWindow` cannot succeed from a script.** Windows only grants
+  it to a process with foreground rights — one the user has just interacted
+  with. A process a test started has none, so Windows flashes the taskbar
+  button instead of raising the window. On this machine
+  `SPI_GETFOREGROUNDLOCKTIMEOUT` reads `2147483647`, so the lock is always on.
+  `single-instance-test.ps1` asserted on this and reported a Windows policy as
+  an app bug; it passed once only because a real keystroke had just landed.
+  It now reports the result as informational. **Raising a window is not
+  testable from a script — check it by hand.**
 - **A plain `ItemsControl` has no UI Automation peer.** It lays out a panel
   rather than being a control in its own right, so searching for its
   `AutomationId` finds nothing whether or not the list rendered — a guaranteed

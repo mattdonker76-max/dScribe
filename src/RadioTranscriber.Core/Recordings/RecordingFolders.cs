@@ -63,7 +63,7 @@ public sealed class RecordingFolders
     /// </remarks>
     public static string DefaultRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-        "Radio Transcriber");
+        "dScribe");
 
     public void EnsureCreated()
     {

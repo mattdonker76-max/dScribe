@@ -30,7 +30,7 @@ $first = Start-Process -FilePath $Exe -PassThru
 Start-Sleep -Seconds 8
 Write-Host ("  after first launch : {0} process(es)" -f (Count-Apps))
 
-$hwnd = [T.Si]::FindWindow([IntPtr]::Zero, "Radio Transcriber")
+$hwnd = [T.Si]::FindWindow([IntPtr]::Zero, "dScribe")
 Write-Host ("  first instance window: {0}" -f $hwnd)
 
 $second = Start-Process -FilePath $Exe -PassThru
@@ -38,8 +38,19 @@ Start-Sleep -Seconds 8
 $n = Count-Apps
 $fg = [T.Si]::GetForegroundWindow()
 Write-Host ("  after second launch: {0} process(es)  second exited={1}" -f $n, $second.HasExited)
-Write-Host ("  first instance brought to front: {0}" -f ($fg -eq $hwnd))
-Write-Host ("  {0}" -f $(if ($n -eq 1 -and $second.HasExited -and $fg -eq $hwnd) { "PASS" } else { "FAIL" }))
+Write-Host ("  {0}" -f $(if ($n -eq 1 -and $second.HasExited) { "PASS" } else { "FAIL" }))
+
+# Reported, not asserted. Whether the window can actually be raised depends on
+# Windows' foreground lock, not on our code: SetForegroundWindow only succeeds
+# for a process with foreground rights, which means one the user has just
+# interacted with. A process started by a script has none, so Windows flashes
+# the taskbar button instead of raising the window.
+#
+# On this machine SPI_GETFOREGROUNDLOCKTIMEOUT reads 2147483647, so the lock is
+# always on and this check can never pass from here. It passed once earlier
+# only because a real keystroke had just landed. Asserting on it made the test
+# report a Windows policy as a bug in the app.
+Write-Host ("  raised to front: {0}  (informational - see the note in this script)" -f ($fg -eq $hwnd))
 
 Write-Host ""
 Write-Host "=== Case 2: second launch while the first is hidden in the tray ==="
@@ -70,13 +81,13 @@ $b = Start-Process -FilePath $Exe -PassThru   # no gap -- that is the point
 Start-Sleep -Seconds 15
 
 $n = Count-Apps
-$hwnd3 = [T.Si]::FindWindow([IntPtr]::Zero, "Radio Transcriber")
+$hwnd3 = [T.Si]::FindWindow([IntPtr]::Zero, "dScribe")
 $visible = if ($hwnd3 -ne 0) { [T.Si]::IsWindowVisible($hwnd3) } else { $false }
 $fg = [T.Si]::GetForegroundWindow()
 Write-Host ("  surviving process(es): {0}" -f $n)
 Write-Host ("  window found : {0}" -f $hwnd3)
 Write-Host ("  window visible : {0}" -f $visible)
-Write-Host ("  window in front: {0}" -f ($fg -eq $hwnd3))
-Write-Host ("  {0}" -f $(if ($n -eq 1 -and $hwnd3 -ne 0 -and $visible -and $fg -eq $hwnd3) { "PASS" } else { "FAIL" }))
+Write-Host ("  {0}" -f $(if ($n -eq 1 -and $hwnd3 -ne 0 -and $visible) { "PASS" } else { "FAIL" }))
+Write-Host ("  raised to front: {0}  (informational, as above)" -f ($fg -eq $hwnd3))
 
 Get-Process -Name "RadioTranscriber.App" -ErrorAction SilentlyContinue | Stop-Process -Force

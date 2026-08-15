@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// Radio Transcriber beta installer.
+// dScribe beta installer.
 //
 // Sideloading an MSIX requires the signing certificate to be trusted by the
 // machine. This installer carries the PUBLIC half of that certificate, puts it
@@ -20,7 +20,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 
-const string AppName = "Radio Transcriber";
+const string AppName = "dScribe";
 
 Console.Title = $"Install {AppName}";
 WriteHeader();
