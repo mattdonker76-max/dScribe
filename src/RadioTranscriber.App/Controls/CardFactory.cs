@@ -226,7 +226,7 @@ public static class CardFactory
         return new Border
         {
             Background = brush,
-            CornerRadius = new CornerRadius(4),
+            CornerRadius = new CornerRadius(0),
             Padding = new Thickness(7, 1, 7, 2),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock

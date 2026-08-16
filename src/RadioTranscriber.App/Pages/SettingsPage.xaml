@@ -26,7 +26,7 @@
                                 VerticalAlignment="Bottom" Click="OnBrowseClick" />
                     </StackPanel>
 
-                    <Border Background="{StaticResource InsetBackgroundBrush}" CornerRadius="6" Padding="12,10">
+                    <Border Background="{StaticResource InsetBackgroundBrush}" CornerRadius="0" Padding="12,10">
                         <StackPanel Spacing="3">
                             <TextBlock x:Name="LiveFolderText" Style="{StaticResource MetaTextStyle}" IsTextSelectionEnabled="True" />
                             <TextBlock x:Name="TranscribedFolderText" Style="{StaticResource MetaTextStyle}" IsTextSelectionEnabled="True" />

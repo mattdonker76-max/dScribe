@@ -170,7 +170,7 @@ public sealed partial class StatisticsPage : Page
         var track = new Border
         {
             Background = (Brush)Application.Current.Resources["InsetBackgroundBrush"],
-            CornerRadius = new CornerRadius(3),
+            CornerRadius = new CornerRadius(0),
             Height = 14,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -179,7 +179,7 @@ public sealed partial class StatisticsPage : Page
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(fraction, 0.001), GridUnitType.Star) });
         barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1 - fraction, 0.001), GridUnitType.Star) });
 
-        var fillBorder = new Border { Background = fill, CornerRadius = new CornerRadius(3) };
+        var fillBorder = new Border { Background = fill, CornerRadius = new CornerRadius(0) };
         Grid.SetColumn(fillBorder, 0);
         barGrid.Children.Add(fillBorder);
 

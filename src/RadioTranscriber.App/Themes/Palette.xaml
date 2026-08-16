@@ -118,4 +118,13 @@
          and legibility beat personality. The brand carries in these colours,
          and in the HTML reports, which are the documents people share. -->
 
+    <!-- ===== Shape =====
+         Square corners everywhere, matching the website, which does not use a
+         single border radius. Our own styles set CornerRadius directly; these
+         two theme resources are what WinUI's built-in controls read, so
+         overriding them squares text boxes, combo boxes, checkboxes and stock
+         buttons without touching any control template. -->
+    <CornerRadius x:Key="ControlCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">0</CornerRadius>
+
 </ResourceDictionary>

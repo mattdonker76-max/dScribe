@@ -81,7 +81,7 @@
         <Setter Property="Background" Value="{StaticResource PanelBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderBrush2}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="0" />
         <Setter Property="Padding" Value="16" />
     </Style>
 
@@ -89,7 +89,7 @@
         <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderBrush2}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="0" />
         <Setter Property="Padding" Value="14" />
         <Setter Property="Margin" Value="0,0,0,10" />
     </Style>
@@ -97,7 +97,7 @@
     <!-- Recessed area holding transcript text inside a card. -->
     <Style x:Key="InsetBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource InsetBackgroundBrush}" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="0" />
         <Setter Property="Padding" Value="12,10" />
         <Setter Property="Margin" Value="0,8,0,0" />
     </Style>
@@ -106,7 +106,7 @@
         <Setter Property="Background" Value="{StaticResource PanelBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource BorderBrush2}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="0" />
         <Setter Property="Padding" Value="16,14" />
         <Setter Property="MinWidth" Value="130" />
     </Style>
@@ -117,7 +117,7 @@
         <Setter Property="Background" Value="{StaticResource AccentBrush}" />
         <Setter Property="Foreground" Value="#FFFFFF" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="0" />
         <Setter Property="Padding" Value="16,8" />
         <Setter Property="FontSize" Value="13" />
     </Style>
