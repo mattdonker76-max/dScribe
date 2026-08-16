@@ -204,6 +204,49 @@ public class AlertRulesTests : IDisposable
     }
 
     /// <summary>
+    /// The fallback must not be silent. A corrupt config means the user's own
+    /// alert rules are gone and the starter set is in force -- a decode
+    /// failure costs one recording, this costs the feature. The message has to
+    /// name the repair, which is re-saving from the editor.
+    /// </summary>
+    [Fact]
+    public async Task A_corrupt_file_is_reported_not_just_defaulted()
+    {
+        File.WriteAllText(_path, "{ this is not json ");
+
+        var load = await AlertRules.LoadCheckedAsync(_path);
+
+        Assert.NotNull(load.Problem);
+        Assert.Contains("starter keywords", load.Problem);
+        Assert.Contains("Settings", load.Problem);
+        Assert.NotEmpty(load.Rules.Keywords);
+    }
+
+    /// <summary>
+    /// A missing file is an ordinary first run, not a problem. Warning about
+    /// it would teach the user to ignore the warning that matters.
+    /// </summary>
+    [Fact]
+    public async Task A_missing_file_is_clean_not_a_problem()
+    {
+        var load = await AlertRules.LoadCheckedAsync(Path.Combine(_dir, "never-existed.json"));
+
+        Assert.Null(load.Problem);
+        Assert.NotEmpty(load.Rules.Keywords);
+    }
+
+    [Fact]
+    public async Task A_healthy_file_loads_clean()
+    {
+        await AlertRules.SaveAsync(_path, [new AlertKeyword("test", AlertPriority.Low)], true, true);
+
+        var load = await AlertRules.LoadCheckedAsync(_path);
+
+        Assert.Null(load.Problem);
+        Assert.Single(load.Rules.Keywords);
+    }
+
+    /// <summary>
     /// Saving writes to a temporary file and moves it into place. Since a file
     /// that will not parse falls back to the defaults, a half-written one would
     /// discard every keyword the user had and look like the app resetting

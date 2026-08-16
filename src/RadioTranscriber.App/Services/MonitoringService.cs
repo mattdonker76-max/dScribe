@@ -116,12 +116,16 @@ public sealed class MonitoringService
     /// Doing nothing when idle is correct rather than lazy: the next
     /// <see cref="StartAsync"/> loads the file fresh anyway.
     /// </remarks>
-    public async Task ReloadAlertRulesAsync()
+    /// <returns>Null when the reload was clean, otherwise a sentence for the
+    /// user explaining what is actually in force.</returns>
+    public async Task<string?> ReloadAlertRulesAsync()
     {
         var pipeline = _pipeline;
-        if (pipeline is null) return;
+        if (pipeline is null) return null;
 
-        pipeline.AlertRules = await AlertRules.LoadAsync(AppSettings.Load().AlertsConfigPath);
+        var load = await AlertRules.LoadCheckedAsync(AppSettings.Load().AlertsConfigPath);
+        pipeline.AlertRules = load.Rules;
+        return load.Problem;
     }
 
     /// <summary>
@@ -214,7 +218,15 @@ public sealed class MonitoringService
             dispatcher.TryEnqueue(() => Problem?.Invoke($"Recovery sweep failed: {ex.Message}"));
         }
 
-        var alertRules = await AlertRules.LoadAsync(settings.AlertsConfigPath);
+        // A corrupt keyword file is reported, not silently defaulted: it means
+        // the user's own alert rules are gone and the starter set is in force,
+        // and alerts are the point of the app.
+        var alertLoad = await AlertRules.LoadCheckedAsync(settings.AlertsConfigPath);
+        if (alertLoad.Problem is not null)
+        {
+            dispatcher.TryEnqueue(() => Problem?.Invoke(alertLoad.Problem));
+        }
+        var alertRules = alertLoad.Rules;
 
         // Read the disabled set once and test membership per recording, rather
         // than querying the database for every call that arrives.

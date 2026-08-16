@@ -165,34 +165,58 @@ public sealed class AlertRules
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
+    /// <summary>Rules, plus what went wrong loading them, if anything did.</summary>
+    /// <param name="Problem">Null when the load was clean. A missing file is
+    /// clean -- that is an ordinary first run. A file that exists and cannot
+    /// be read is not, because it means every alert rule silently reverted to
+    /// the defaults, and alerts are the point of the app.</param>
+    public sealed record LoadResult(AlertRules Rules, string? Problem);
+
     /// <summary>
     /// Loads keyword configuration, falling back to the defaults.
     /// </summary>
-    public static async Task<AlertRules> LoadAsync(string path, CancellationToken ct = default)
+    public static async Task<AlertRules> LoadAsync(string path, CancellationToken ct = default) =>
+        (await LoadCheckedAsync(path, ct)).Rules;
+
+    /// <summary>
+    /// Loads keyword configuration and says whether the load was clean.
+    /// </summary>
+    /// <remarks>
+    /// The silent fallback used to cover corruption too, which is the wrong
+    /// kind of quiet: a decode failure costs one recording, a corrupt alert
+    /// config costs the feature -- the user's own keywords are gone and the
+    /// thirty-three defaults are in force with nothing anywhere saying so.
+    /// The fallback still happens, because broken alerts are better than no
+    /// monitoring, but callers now get a sentence to put in front of the user.
+    /// </remarks>
+    public static async Task<LoadResult> LoadCheckedAsync(string path, CancellationToken ct = default)
     {
-        if (!File.Exists(path)) return Default;
+        if (!File.Exists(path)) return new LoadResult(Default, null);
 
         try
         {
             await using var stream = File.OpenRead(path);
             var config = await JsonSerializer.DeserializeAsync<AlertConfigFile>(stream, JsonOptions, ct);
 
-            if (config is null) return Default;
+            if (config is null)
+            {
+                return new LoadResult(Default,
+                    "The alert keyword file was empty of content, so the starter keywords are in force. " +
+                    "Re-save your keywords from Settings to repair it.");
+            }
 
             // An empty list is honoured, not replaced with the defaults. It
             // used to fall back, which was harmless while nothing could write
             // this file -- but the keyword editor can now empty it, and a user
             // who deletes every keyword and is told "nothing will ever raise an
             // alert" must not find all thirty-odd back after a restart.
-            //
-            // Falling back still covers the cases that mean "no usable
-            // configuration": no file at all, or one that will not parse.
-            return new AlertRules(config.Keywords);
+            return new LoadResult(new AlertRules(config.Keywords), null);
         }
         catch (Exception ex) when (ex is JsonException or IOException)
         {
-            // A broken config must not stop the app; alerts degrade to defaults.
-            return Default;
+            return new LoadResult(Default,
+                "Your alert keywords could not be read, so the starter keywords are in force instead. " +
+                $"Re-save your keywords from Settings to repair the file. ({ex.Message})");
         }
     }
 

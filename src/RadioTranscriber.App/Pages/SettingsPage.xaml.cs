@@ -104,12 +104,20 @@ public sealed partial class SettingsPage : Page
             NewKeywordPriority.SelectedIndex = 0;
         }
 
-        var rules = await AlertRules.LoadAsync(_settings.AlertsConfigPath);
+        var load = await AlertRules.LoadCheckedAsync(_settings.AlertsConfigPath);
 
         _keywords.Clear();
-        _keywords.AddRange(rules.Keywords);
+        _keywords.AddRange(load.Rules.Keywords);
 
         RenderKeywords();
+
+        // A corrupt file is announced right where the fix is: the list below
+        // shows the starter keywords now in force, and saving any change from
+        // this editor rewrites the file whole.
+        if (load.Problem is not null)
+        {
+            ShowKeywordMessage(load.Problem, "AlertHighBrush");
+        }
     }
 
     private void RenderKeywords()
@@ -281,13 +289,24 @@ public sealed partial class SettingsPage : Page
                 AlertSoundCheck.IsChecked == true,
                 AlertNotificationCheck.IsChecked == true);
 
-            await MonitoringService.Instance.ReloadAlertRulesAsync();
+            var reloadProblem = await MonitoringService.Instance.ReloadAlertRulesAsync();
 
-            ShowKeywordMessage(
-                MonitoringService.Instance.IsRunning
-                    ? "Saved, and applied to the session already running."
-                    : "Saved.",
-                "TextDimBrush");
+            // Just-saved bytes failing to load back would mean the editor and
+            // the loader disagree about the format -- a bug, and one the user
+            // must hear about, since the rules on screen would not be the
+            // rules in force.
+            if (reloadProblem is not null)
+            {
+                ShowKeywordMessage(reloadProblem, "AlertHighBrush");
+            }
+            else
+            {
+                ShowKeywordMessage(
+                    MonitoringService.Instance.IsRunning
+                        ? "Saved, and applied to the session already running."
+                        : "Saved.",
+                    "TextDimBrush");
+            }
         }
         catch (Exception ex)
         {
