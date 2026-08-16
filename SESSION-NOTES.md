@@ -1,5 +1,47 @@
 # Session Notes
 
+## 2026-08-16 - The pickers were never miswired; elevation breaks them
+
+Matt's live test hit "Browse... does nothing" with COMException 0x80004005 in
+crash.log, and the obvious diagnosis - the Phase 4 InitializeWithWindow trap -
+was **wrong**. The audit found all 8 picker sites and all 5 ContentDialogs
+correctly owner-wired; that lesson had propagated fully. The real cause:
+**the old UWP pickers (`Windows.Storage.Pickers`) throw E_FAIL for any
+elevated process** - they broker through a per-user shell service that refuses
+elevated callers. Proven by A/B under UI automation: same build, elevated
+launch fails every picker, medium-integrity launch opens fine. (Matt had run
+the exe as administrator; so does the agent's shell, which is why it
+reproduced on demand here.)
+
+Fix: all dialogs now go through `Services/Pickers.cs`, wrapping the Windows
+App SDK pickers (`Microsoft.Windows.Storage.Pickers`, in our 2.3.1) - owning
+WindowId in the constructor, work at any elevation, no `FileTypeFilter("*")`
+hack. Callers get plain paths. A picker that still fails shows a ContentDialog
+instead of silently feeding crash.log from an async void handler.
+`tools/ui-tests/picker-test.ps1` clicks all ten picker buttons **from an
+elevated shell on purpose** and asserts a real file dialog appeared and
+crash.log did not grow: 10/10.
+
+Also: **session-end handling** (`Services/SessionEnd.cs`). Windows
+shutdown/restart/sign-out does not run the Closing/Closed pipeline; the app
+now answers WM_QUERYENDSESSION with TRUE immediately (never delays shutdown,
+no ShutdownBlockReasonCreate) and uses WM_ENDSESSION to protect data only:
+stop schedulers, stop monitoring, close the database. Proven by A/B with real
+messages: cold kill strands a 49 KB WAL; with WM_ENDSESSION delivered first
+the WAL is folded to 0 bytes while the process is still alive. Everything
+else survives a kill by design (WAL mode, one transaction per clip, recovery
+sweep re-delivers the in-flight clip next launch).
+
+failures.log vs failures table reconciled for Matt: five log lines = one
+memory-proof run, one agent verification, three Retry-button clicks (each
+click wipes the table via ClearAllFailures and the re-failure re-records
+fresh). Table is state after the latest judgment, log is history - consistent
+by design.
+
+Open next: icons/splash/nav-header mark (assets still placeholders), crash.log
+rotation (still unbounded, three writers), clean-machine trip (cold install,
+VC++ presence, ONNX/DirectML strip - one visit, three answers).
+
 ## 2026-08-15/16 - Failure recovery closes the loop
 
 The headline: **the two recordings quarantined by the 2026-08-14 close-crash
