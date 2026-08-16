@@ -383,7 +383,12 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            DeviceText.Text = "No compatible GPU";
+            // The short label has to match the actual failure. "No compatible
+            // GPU" on a machine whose GPU is fine but whose VC++ runtime is
+            // missing sends the user shopping for hardware they already own.
+            DeviceText.Text = check.VulkanAdapters.Any() && !check.VcRuntimePresent
+                ? "Missing VC++ runtime"
+                : "No compatible GPU";
             DeviceText.Foreground = (Brush)Application.Current.Resources["AlertHighBrush"];
 
             StatusText.Text = check.Explanation;

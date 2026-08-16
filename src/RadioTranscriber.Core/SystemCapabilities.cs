@@ -26,11 +26,14 @@ public sealed record GraphicsAdapter(string Name, bool SupportsVulkan, string? D
 
 /// <param name="MeetsRequirements">True if this machine can run the app.</param>
 /// <param name="VulkanLoaderPresent">Whether the Vulkan runtime itself is installed.</param>
+/// <param name="VcRuntimePresent">Whether the Visual C++ runtime the whisper
+/// natives link against can be loaded.</param>
 /// <param name="Adapters">Every display adapter found.</param>
 /// <param name="Explanation">A sentence suitable for showing to a user.</param>
 public sealed record SystemCheck(
     bool MeetsRequirements,
     bool VulkanLoaderPresent,
+    bool VcRuntimePresent,
     IReadOnlyList<GraphicsAdapter> Adapters,
     string Explanation)
 {
@@ -53,19 +56,26 @@ public static class SystemCapabilities
         // makes the assumption explicit rather than implied.
         if (!OperatingSystem.IsWindows())
         {
-            return new SystemCheck(false, false, [],
+            return new SystemCheck(false, false, false, [],
                 "This application requires Windows.");
         }
 
         var loaderPresent = IsVulkanLoaderPresent();
+        var vcPresent = IsVcRuntimePresent();
         var adapters = EnumerateAdapters();
         var vulkanCapable = adapters.Where(a => a.SupportsVulkan).ToList();
 
-        // The two failure modes need different advice, so they get different
-        // messages. "Install the Vulkan runtime" is useless if there is no GPU,
-        // and "buy a GPU" is wrong if the driver is simply out of date.
+        // Each failure mode needs different advice, so each gets a different
+        // message. "Install the Vulkan runtime" is useless if there is no GPU,
+        // "buy a GPU" is wrong if the driver is simply out of date, and the
+        // VC++ case has nothing to do with graphics at all.
         var explanation = (loaderPresent, vulkanCapable.Count) switch
         {
+            (_, > 0) when !vcPresent =>
+                "The Microsoft Visual C++ runtime is not installed, and the transcription engine " +
+                "cannot load without it. Install the x64 Visual C++ Redistributable from " +
+                "https://aka.ms/vs/17/release/vc_redist.x64.exe and start the app again.",
+
             (_, > 0) =>
                 $"Ready. Using {vulkanCapable[0].Name}.",
 
@@ -83,7 +93,38 @@ public static class SystemCapabilities
                 "supports Vulkan and cannot run on the processor alone.",
         };
 
-        return new SystemCheck(vulkanCapable.Count > 0, loaderPresent, adapters, explanation);
+        return new SystemCheck(vulkanCapable.Count > 0 && vcPresent, loaderPresent, vcPresent, adapters, explanation);
+    }
+
+    /// <summary>
+    /// Can the Visual C++ runtime the whisper natives link against be loaded?
+    /// </summary>
+    /// <remarks>
+    /// The MSIX ships the App SDK and .NET runtimes self-contained, but not
+    /// vcruntime140 and msvcp140 -- found by listing the package, not by a
+    /// failure in the field, which is exactly the order of discovery to keep.
+    /// On a machine without the VC++ Redistributable, install succeeds, the
+    /// app launches, and the model load dies with a DllNotFound from deep
+    /// inside the native loader: the worst failure shape there is, because the
+    /// user concludes the app is broken rather than that a component is
+    /// missing.
+    ///
+    /// Probed with NativeLibrary.TryLoad rather than File.Exists in System32,
+    /// because TryLoad walks the same search path the whisper DLL's imports
+    /// will -- so if these libraries are ever shipped app-local, this check
+    /// stays correct without knowing that happened.
+    /// </remarks>
+    private static bool IsVcRuntimePresent()
+    {
+        foreach (var library in new[] { "vcruntime140.dll", "msvcp140.dll" })
+        {
+            if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(library, out var handle))
+                return false;
+
+            System.Runtime.InteropServices.NativeLibrary.Free(handle);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -198,6 +239,7 @@ public static class SystemCapabilities
         Console.WriteLine($"  Operating system : {Environment.OSVersion.VersionString}");
         Console.WriteLine($"  Logical CPUs     : {Environment.ProcessorCount}");
         Console.WriteLine($"  Vulkan runtime   : {(check.VulkanLoaderPresent ? "present" : "NOT FOUND")}");
+        Console.WriteLine($"  VC++ runtime     : {(check.VcRuntimePresent ? "present" : "NOT FOUND")}");
         Console.WriteLine();
 
         if (check.Adapters.Count == 0)
