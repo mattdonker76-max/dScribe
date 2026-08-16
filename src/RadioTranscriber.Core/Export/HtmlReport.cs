@@ -27,35 +27,71 @@ namespace RadioTranscriber.Core.Export;
 public static class HtmlReport
 {
     /// <summary>
-    /// Shared stylesheet. Deliberately plain and compact.
+    /// Shared stylesheet: the DCW brand, adapting to the reader's theme.
     /// </summary>
-    private const string Css = """
-        body{font-family:Segoe UI,Arial,sans-serif;margin:36px;color:#222;max-width:1000px}
-        h1{font-size:22px;border-bottom:2px solid #333;padding-bottom:6px;margin-bottom:4px}
-        h2{font-size:15px;margin:26px 0 8px;color:#444;border-bottom:1px solid #eee;padding-bottom:4px}
-        .sub{color:#888;font-size:12px;margin:0 0 18px}
-        .stats{display:flex;flex-wrap:wrap;gap:26px;font-size:13px;margin:16px 0 4px;color:#555}
-        .stats b{display:block;font-size:20px;color:#111;line-height:1.2}
-        .stats .al b{color:#c0392b}
+    /// <remarks>
+    /// The reports are the one place the brand exists as type, now that the
+    /// app itself uses the system font, and they are the artefact that goes to
+    /// other people - so Tektur and Outfit are embedded as subset WOFF2 data
+    /// URIs (about 38 KB per export) rather than fetched, and a digest opened
+    /// offline or archived for years renders identically. Nothing here loads
+    /// from the network.
+    ///
+    /// One file serves both themes. prefers-color-scheme picks light or dark
+    /// from the reader's system, so there is no variant to choose and no way
+    /// to send someone the wrong one. Print forces light regardless: a dark
+    /// page sent to a printer wastes toner and reads badly.
+    ///
+    /// Every colour is a palette value, not hand-picked hex. Dark is the app's
+    /// Palette.xaml verbatim; light is the ReportLight block of the same file,
+    /// taken from the website's light theme. HtmlReportPaletteTests parses
+    /// that file and fails if these values drift from it - the category
+    /// colours once drifted from their palette entries exactly that way.
+    ///
+    /// The alert colours are shared by both schemes deliberately: they are
+    /// domain signal, the same red the app itself uses for urgent.
+    /// </remarks>
+    private static readonly string Css = $$$"""
+        @font-face{font-family:'Tektur';font-weight:400;src:url(data:font/woff2;base64,{{{ReportFonts.TekturRegular}}}) format('woff2')}
+        @font-face{font-family:'Outfit';font-weight:400;src:url(data:font/woff2;base64,{{{ReportFonts.OutfitRegular}}}) format('woff2')}
+        @font-face{font-family:'Outfit';font-weight:700;src:url(data:font/woff2;base64,{{{ReportFonts.OutfitBold}}}) format('woff2')}
+        :root{
+          --bg:#FFFFFF;--panel:#F6F6F6;--inset:#EDEDED;--ink:#0A0A0A;--text:#333333;
+          --muted:#666666;--line:#DCDCDC;--accent:#003594;
+          --alert-high:#E66767;--alert-medium:#C98500;--alert-low:#4FB3C9}
+        @media (prefers-color-scheme:dark){:root{
+          --bg:#000000;--panel:#141414;--inset:#0C0C0C;--ink:#FFFFFF;--text:#C9C9C9;
+          --muted:#888888;--line:#2A2A2A;--accent:#C08449}}
+        body{font-family:'Outfit','Segoe UI',Arial,sans-serif;margin:36px;background:var(--bg);color:var(--text);max-width:1000px}
+        h1,h2{font-family:'Tektur','Segoe UI',Arial,sans-serif;letter-spacing:.05em;color:var(--ink)}
+        h1{font-size:22px;border-bottom:2px solid var(--ink);padding-bottom:6px;margin-bottom:4px}
+        h2{font-size:15px;margin:26px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+        .sub{color:var(--muted);font-size:12px;margin:0 0 18px}
+        .stats{display:flex;flex-wrap:wrap;gap:26px;font-size:13px;margin:16px 0 4px;color:var(--muted)}
+        .stats b{display:block;font-size:20px;color:var(--ink);line-height:1.2}
+        .stats .al b{color:var(--alert-high)}
         table{border-collapse:collapse;width:100%}
-        td,th{padding:4px 14px 4px 0;font-size:13px;border-bottom:1px solid #eee;text-align:left}
-        th{color:#666;font-weight:600;font-size:12px}
-        td.n,th.n{text-align:right;color:#777}
-        .bar{background:#eee;height:9px;border-radius:4px;overflow:hidden;min-width:120px}
-        .bar span{display:block;height:100%;background:#3987e5;border-radius:4px}
-        .thread{margin:12px 0;padding:10px 14px;border:1px solid #ddd;border-radius:8px;page-break-inside:avoid}
-        .th-h{font-weight:bold;font-size:14px;margin-bottom:6px}
-        .th-h .meta{font-weight:normal;color:#888;font-size:12px}
+        td,th{padding:4px 14px 4px 0;font-size:13px;border-bottom:1px solid var(--line);text-align:left}
+        th{color:var(--muted);font-weight:600;font-size:12px}
+        td.n,th.n{text-align:right;color:var(--muted)}
+        .bar{background:var(--inset);height:9px;overflow:hidden;min-width:120px}
+        .bar span{display:block;height:100%;background:var(--accent)}
+        .thread{margin:12px 0;padding:10px 14px;border:1px solid var(--line);page-break-inside:avoid}
+        .th-h{font-weight:700;font-size:14px;margin-bottom:6px;color:var(--ink)}
+        .th-h .meta{font-weight:400;color:var(--muted);font-size:12px}
         .call{font-size:13px;padding:2px 0;line-height:1.5}
-        .call .t{color:#999;font-size:11px;margin-right:10px}
-        .call .u{font-weight:bold;color:#2a6db5;margin-right:8px}
-        .code{color:#666;font-size:11px;font-style:italic;margin-left:6px}
-        .alert{color:#c0392b;font-weight:bold}
-        .pri{display:inline-block;padding:1px 7px;border-radius:4px;color:#fff;font-size:10px;font-weight:bold;margin-right:8px}
-        .pri.high{background:#c0392b}.pri.medium{background:#c98500}.pri.low{background:#3d8fa3}
-        .quote{background:#f7f7f7;border-radius:5px;padding:7px 10px;margin:4px 0 0;font-size:13px}
-        .foot{color:#999;font-size:11px;margin-top:30px;border-top:1px solid #eee;padding-top:10px}
-        @media print{body{margin:12px}.thread{border-color:#ccc}}
+        .call .t{color:var(--muted);font-size:11px;margin-right:10px}
+        .call .u{font-weight:700;color:var(--accent);margin-right:8px}
+        .code{color:var(--muted);font-size:11px;font-style:italic;margin-left:6px}
+        .alert{color:var(--alert-high);font-weight:700}
+        .pri{display:inline-block;padding:1px 7px;color:#fff;font-size:10px;font-weight:700;margin-right:8px}
+        .pri.high{background:var(--alert-high)}.pri.medium{background:var(--alert-medium)}.pri.low{background:var(--alert-low)}
+        .quote{background:var(--panel);padding:7px 10px;margin:4px 0 0;font-size:13px}
+        .foot{color:var(--muted);font-size:11px;margin-top:30px;border-top:1px solid var(--line);padding-top:10px}
+        @media print{
+          :root{--bg:#FFFFFF;--panel:#F6F6F6;--inset:#EDEDED;--ink:#0A0A0A;--text:#333333;
+                --muted:#666666;--line:#DCDCDC;--accent:#003594}
+          body{margin:12px}}
         """;
 
     /// <summary>

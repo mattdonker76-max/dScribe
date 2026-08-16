@@ -118,6 +118,24 @@
          and legibility beat personality. The brand carries in these colours,
          and in the HTML reports, which are the documents people share. -->
 
+    <!-- ===== HTML report light scheme =====
+         The exported reports adapt to the reader's system theme with
+         prefers-color-scheme: dark uses the palette above verbatim, light uses
+         these, taken from the DCW website's light theme. They are defined here
+         so every colour the product shows anywhere has one home, even though
+         the app itself never renders them - a test in
+         HtmlReportPaletteTests asserts the report CSS matches this file, so
+         these entries cannot silently drift from what the exports emit the way
+         the category colours once drifted from CategoryBrush. -->
+    <Color x:Key="ReportLightBackgroundColor">#FFFFFF</Color>
+    <Color x:Key="ReportLightPanelColor">#F6F6F6</Color>
+    <Color x:Key="ReportLightInsetColor">#EDEDED</Color>
+    <Color x:Key="ReportLightInkColor">#0A0A0A</Color>
+    <Color x:Key="ReportLightTextColor">#333333</Color>
+    <Color x:Key="ReportLightMutedColor">#666666</Color>
+    <Color x:Key="ReportLightLineColor">#DCDCDC</Color>
+    <Color x:Key="ReportLightAccentColor">#003594</Color>
+
     <!-- ===== Shape =====
          Square corners everywhere, matching the website, which does not use a
          single border radius. Our own styles set CornerRadius directly; these
