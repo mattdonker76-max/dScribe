@@ -29,6 +29,14 @@ hit was found by driving the real thing. That is what `tools/ui-tests` is for.
 Nothing here ships. The test project is never referenced by the app, so it is
 not in the MSIX.
 
+**For whoever sets up CI:** no test constructs `TranscriptionEngine`, calls
+`SelectBackend`, or loads a model — verified by grep on 2026-08-16 — so a
+build agent needs no GPU and no Vulkan. Core references only the Vulkan
+whisper runtime, which would fail to load on a headless agent; nothing in this
+suite triggers that load. If a test ever does, it must be a `[SkippableFact]`
+that skips where `SystemCapabilities.Check()` fails, not a hard requirement on
+the agent.
+
 ## Audio comes from two places
 
 **Committed synthetic fixtures** (`Fixtures/`) run everywhere: VBR MP3s at

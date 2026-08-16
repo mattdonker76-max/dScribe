@@ -98,6 +98,23 @@ public sealed class RecordingWatcher : IDisposable
     /// <summary>Recordings ready to process. Consume with "await foreach".</summary>
     public ChannelReader<DiscoveredRecording> Recordings => _channel.Reader;
 
+    /// <summary>
+    /// Lets a path be discovered again, so the next sweep re-delivers it.
+    /// </summary>
+    /// <remarks>
+    /// This is how a transient decode failure gets its retry without holding
+    /// the queue. The pipeline leaves the file in the watched folder, forgets
+    /// it here, and the periodic sweep (every <see cref="RecordingWatcherOptions.SweepInterval"/>)
+    /// re-delivers it through the normal path -- including the settle wait,
+    /// which is exactly what a still-being-written file needs more of.
+    ///
+    /// The alternative, sleeping between retries in the processing loop, was
+    /// built first and taken out: the pipeline is serial, so a dead file's
+    /// backoff made every live recording behind it wait. Re-delivery costs the
+    /// queue nothing, and the sweep interval is the backoff.
+    /// </remarks>
+    public void Forget(string path) => _seen.TryRemove(path, out _);
+
     /// <summary>Raised when a file is seen but never settles, or can't be read.</summary>
     public event Action<string, string>? Skipped;
 

@@ -82,24 +82,36 @@ public sealed class ProcessingPipeline(
     public event Action<DiscoveredRecording, Exception>? Failed;
 
     /// <summary>
-    /// How long to wait before each retry of a transient failure.
+    /// How many re-deliveries a transiently failing file gets before it is
+    /// quarantined for real.
     /// </summary>
     /// <remarks>
-    /// Three attempts spanning about seventeen seconds. The transient case
-    /// this exists for is a file that looked settled but was still being
-    /// written -- or, as actually happened on 2026-08-14, was being read while
-    /// the machine was tearing itself down: two of the three recordings ever
-    /// quarantined decode perfectly today and would have survived on any
-    /// second attempt. The pipeline is serial, so the ceiling on what a
-    /// genuinely dead file can cost the queue is the sum of these delays,
-    /// once, before it is quarantined.
+    /// The transient case this exists for is a file that looked settled but
+    /// was still being written -- or, as actually happened on 2026-08-14, was
+    /// being read while the machine was tearing itself down: two of the three
+    /// recordings ever quarantined decode perfectly today and would have
+    /// survived on any second attempt.
+    ///
+    /// The retry is a re-delivery, not a sleep. The first version of this
+    /// slept between attempts in the processing loop, and because the pipeline
+    /// is serial, a genuinely dead file made every live recording behind it
+    /// wait out the whole backoff. Now the file is left in place, the watcher
+    /// is told to forget it, and its periodic sweep re-delivers it about
+    /// fifteen seconds later through the normal path -- settle wait included,
+    /// which is precisely what a still-being-written file needs more of. The
+    /// queue never waits. (The feared watchdog interaction was checked and
+    /// does not exist either way: the 4x-duration clock starts inside
+    /// TranscribeAsync, after dequeue, so a queued clip is on no clock.)
     /// </remarks>
-    private static readonly TimeSpan[] RetryDelays =
-    [
-        TimeSpan.FromSeconds(2),
-        TimeSpan.FromSeconds(5),
-        TimeSpan.FromSeconds(10),
-    ];
+    private const int MaxRetries = 3;
+
+    /// <summary>
+    /// Attempts so far per still-retrying path. Touched only by the serial
+    /// consumer loop, so it needs no locking; entries leave when a file
+    /// succeeds or is quarantined, and a restart forgets them, which just
+    /// means a fresh session gives a file its retries back.
+    /// </summary>
+    private readonly Dictionary<string, int> _retryAttempts = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether a failure is worth another attempt, or the file itself is bad.
@@ -114,13 +126,15 @@ public sealed class ProcessingPipeline(
     ///
     /// InvalidDataException means the bytes themselves are wrong -- no MPEG
     /// frames at all, the translated 0xC00D36C4 -- and no number of retries
-    /// changes bad bytes, so it quarantines immediately rather than burning
-    /// seventeen seconds of queue time first. Conveniently it is not part of
-    /// the IOException family (it derives from SystemException, which the
-    /// compiler pointed out when this expression tried to exclude it), so the
-    /// rule needs no exclusion. Anything unrecognised also goes straight to
-    /// quarantine: retrying an unknown failure is how a poison file gets three
-    /// free chances to do whatever it did again.
+    /// changes bad bytes, so it quarantines immediately instead of sitting in
+    /// the watched folder through three pointless re-deliveries. Conveniently
+    /// it is not part of the IOException family (it derives from
+    /// SystemException, which the compiler pointed out when this expression
+    /// tried to exclude it), so the rule needs no exclusion. Anything
+    /// unrecognised also goes straight to quarantine: retrying an unknown
+    /// failure is how a poison file gets three free chances to do whatever it
+    /// did again. That is survivable only because the startup sweep revisits
+    /// the quarantine, which is the next piece of this work.
     /// </remarks>
     public static bool IsWorthRetrying(Exception ex) => ex is IOException;
 
@@ -133,40 +147,38 @@ public sealed class ProcessingPipeline(
         // when the watcher shuts down, so this loop needs no polling or sleeping.
         await foreach (var recording in watcher.Recordings.ReadAllAsync(ct))
         {
-            var attempt = 0;
-
-            while (true)
+            try
             {
-                try
-                {
-                    var result = await ProcessAsync(recording, ct);
-                    Processed?.Invoke(result);
-                    break;
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex) when (IsWorthRetrying(ex) && attempt < RetryDelays.Length)
-                {
-                    // Nothing to undo before retrying: a failed ProcessAsync
-                    // has not moved the file, so it is still sitting in Live.
-                    await Task.Delay(RetryDelays[attempt], ct);
-                    attempt++;
-                }
-                catch (Exception ex)
-                {
-                    // Out of retries, or a failure retries cannot help. One bad
-                    // recording must not stop the watcher: a corrupt file
-                    // mid-incident should cost us that clip, not the session.
-                    //
-                    // Moving it out of Live matters as much as reporting it:
-                    // left in place, the periodic sweep would rediscover and
-                    // re-fail it on every pass.
-                    folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder);
-                    Failed?.Invoke(recording, ex);
-                    break;
-                }
+                var result = await ProcessAsync(recording, ct);
+                Processed?.Invoke(result);
+                _retryAttempts.Remove(recording.Path);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (IsWorthRetrying(ex)
+                                       && _retryAttempts.GetValueOrDefault(recording.Path) < MaxRetries)
+            {
+                // Leave the file where it is and let the watcher's next sweep
+                // re-deliver it -- see the note on MaxRetries for why this is
+                // a re-delivery rather than a sleep. A failed ProcessAsync has
+                // not moved the file, so there is nothing to undo.
+                _retryAttempts[recording.Path] = _retryAttempts.GetValueOrDefault(recording.Path) + 1;
+                watcher.Forget(recording.Path);
+            }
+            catch (Exception ex)
+            {
+                // Out of retries, or a failure retries cannot help. One bad
+                // recording must not stop the watcher: a corrupt file
+                // mid-incident should cost us that clip, not the session.
+                //
+                // Moving it out of Live matters as much as reporting it: left
+                // in place and forgotten, the sweep would re-deliver it
+                // forever.
+                _retryAttempts.Remove(recording.Path);
+                folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder);
+                Failed?.Invoke(recording, ex);
             }
         }
     }
