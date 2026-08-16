@@ -20,10 +20,17 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Transcription. The Vulkan runtime carries the GPU backend; the plain
-         runtime carries the CPU one, kept for benchmarking only. -->
+    <!-- Transcription. Only the Vulkan runtime: GPU is required by design and
+         there is no CPU fallback, so shipping the CPU natives gave the app a
+         backend it could never load. The Vulkan package is self-contained,
+         carrying its own ggml-base, ggml-cpu and whisper.dll, and declares no
+         dependency on the plain runtime - verified against the nuspec and by
+         loading a model from a package built this way.
+
+         The CPU runtime still exists in this repository, but as EngineProto's
+         reference: that is the benchmarking tool, and the only thing that
+         ever selects Backend.Cpu. -->
     <PackageReference Include="Whisper.net" Version="1.9.1" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.1" />
 
     <!-- Audio decoding. Deliberately not ffmpeg, to avoid GPL licensing. -->

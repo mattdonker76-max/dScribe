@@ -5,7 +5,7 @@
 
     All the real work lives in RadioTranscriber.Core. This project is only a
     console front-end, so package references belong in Core and arrive here
-    transitively.
+    transitively - with one exception below.
   -->
 
   <PropertyGroup>
@@ -18,6 +18,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RadioTranscriber.Core\RadioTranscriber.Core.csproj" />
+
+    <!-- The CPU whisper natives live here, not in Core. This tool is the only
+         thing that ever selects Backend.Cpu, for benchmarking GPU against CPU;
+         the app is Vulkan-only by design, and while Core carried this package
+         the app shipped a CPU backend it could never load. -->
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
   </ItemGroup>
 
 </Project>
