@@ -55,7 +55,14 @@ public sealed partial class MainWindow : Window
         ContentFrame.Navigate(typeof(DashboardPage));
 
         SetUpTray();
+
+        // Windows shutting down, restarting, or signing out does not run the
+        // normal Closing/Closed pipeline; this is the hook that protects data.
+        _sessionEnd = new SessionEnd(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        _sessionEnd.SessionEnding += App.ProtectDataForSessionEnd;
     }
+
+    private readonly SessionEnd _sessionEnd;
 
     /// <summary>
     /// Reopens the window where it was last time, or sizes it for a first

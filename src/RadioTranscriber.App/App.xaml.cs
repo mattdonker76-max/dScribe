@@ -119,6 +119,26 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// Protects data when the Windows session is ending.
+    /// </summary>
+    /// <remarks>
+    /// Called from <see cref="Services.SessionEnd"/> inside WM_ENDSESSION,
+    /// where the process is about to be terminated on a short grace clock.
+    /// The same steps as the Closed handler, minus the tray icon -- Windows
+    /// clears the notification area itself on session end. Closing the
+    /// database is the step that matters: it folds the write-ahead log back
+    /// into the single file. Everything else here just keeps a scheduler from
+    /// firing into a disposed database during the grace period.
+    /// </remarks>
+    public static void ProtectDataForSessionEnd()
+    {
+        Shutdown("stopping the digest scheduler", Services.DigestScheduler.Instance.Stop);
+        Shutdown("stopping the backup scheduler", Services.BackupScheduler.Instance.Stop);
+        Shutdown("stopping monitoring", Services.MonitoringService.Instance.Stop);
+        Shutdown("closing the database", Database.Dispose);
+    }
+
+    /// <summary>
     /// Begins monitoring at launch when the user has asked for it.
     /// </summary>
     /// <remarks>
