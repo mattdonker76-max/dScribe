@@ -121,6 +121,85 @@ public class AudioPipelineTests
     }
 
     // -----------------------------------------------------------------------
+    // Committed synthetic MP3s -- always run
+    //
+    // VBR, 16 kHz mono, shaped like SDRTrunk output. These are the half of
+    // the MP3 coverage that exists on every machine; the real-traffic half
+    // below still runs where recordings are present.
+    // -----------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("Sweep3s", 3.0)]
+    [InlineData("Short06s", 0.6)]
+    [InlineData("TwoTone2s", 2.0)]
+    public void Synthetic_vbr_clips_decode_to_their_known_length(string fixture, double seconds)
+    {
+        var path = fixture switch
+        {
+            "Sweep3s" => FixtureAudio.Sweep3s,
+            "Short06s" => FixtureAudio.Short06s,
+            _ => FixtureAudio.TwoTone2s,
+        };
+
+        var decoded = AudioPipeline.Decode(path);
+
+        // The encoded length is known exactly because we generated the file.
+        // 100 ms of slack covers the encoder delay and final-frame padding.
+        Assert.InRange(decoded.DecodedDuration.TotalSeconds, seconds - 0.1, seconds + 0.1);
+        Assert.False(decoded.LengthMismatchSuspected);
+    }
+
+    [Fact]
+    public void The_short_synthetic_clip_is_padded_to_the_minimum()
+    {
+        var decoded = AudioPipeline.Decode(FixtureAudio.Short06s);
+
+        var prepared = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(decoded.Samples));
+
+        Assert.True(prepared.Length >= 16000);
+    }
+
+    /// <summary>
+    /// A file cut mid-write throws from the frame counter before any decoding
+    /// happens, with an error that actually names the problem. The fixture is
+    /// the 3-second sweep cut at 45% of its bytes.
+    /// </summary>
+    /// <remarks>
+    /// This pins measured behaviour, not designed behaviour. The first version
+    /// of this test assumed Decode would salvage the intact frames and return
+    /// a short result; it does not -- ExpectedDurationOf walks the frames
+    /// first and EndOfStreamException surfaces from the partial final frame.
+    /// The whole clip is therefore quarantined rather than partially saved.
+    /// Salvaging the readable 45% is a possible future choice; if that is ever
+    /// built, this test is the one to change.
+    ///
+    /// (ffprobe, for contrast, estimates this fixture at the full 3.0 seconds
+    /// from its headers -- the exact VBR overestimate this project was bitten
+    /// by in its Python life.)
+    /// </remarks>
+    [Fact]
+    public void A_truncated_file_throws_a_named_error_rather_than_claiming_full_length()
+    {
+        var ex = Assert.Throws<EndOfStreamException>(
+            () => AudioPipeline.Decode(FixtureAudio.Truncated));
+
+        Assert.Contains("frame", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The 2026-08-14 corrupt file, reproduced: a plausible ID3v2.4 header and
+    /// then no MPEG frames at all. Today this surfaces as Media Foundation's
+    /// opaque 0xC00D36C4 "byte stream type unsupported". This test pins the
+    /// current behaviour so the planned friendlier error has a fixture to fire
+    /// on -- when that lands, tighten this to assert the new message.
+    /// </summary>
+    [Fact]
+    public void A_frameless_file_throws_rather_than_hanging_or_returning_silence()
+    {
+        Assert.ThrowsAny<Exception>(() => AudioPipeline.Decode(FixtureAudio.Frameless));
+    }
+
+    // -----------------------------------------------------------------------
     // Real recordings -- skipped when absent
     // -----------------------------------------------------------------------
 

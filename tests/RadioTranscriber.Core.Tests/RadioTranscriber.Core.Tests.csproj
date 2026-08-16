@@ -39,4 +39,12 @@
     <ProjectReference Include="..\..\src\RadioTranscriber.Core\RadioTranscriber.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Synthetic audio, committed. Real recordings are real public-safety
+         traffic and stay out of the repository; these are tones shaped like
+         SDRTrunk output, plus a deliberately truncated file and a frameless
+         one. Regenerate with tools\make-test-audio.ps1. -->
+    <Content Include="Fixtures\**\*.mp3" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

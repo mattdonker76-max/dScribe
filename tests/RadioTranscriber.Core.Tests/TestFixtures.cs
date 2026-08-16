@@ -71,6 +71,37 @@ public sealed class TempWav : IDisposable
 }
 
 /// <summary>
+/// The committed synthetic audio, present on every machine.
+/// </summary>
+/// <remarks>
+/// Tones shaped like real SDRTrunk output: VBR MP3, 16 kHz mono, trunked
+/// filenames. Real recordings cannot be committed because they are real
+/// public-safety traffic with real voices, so these carry the always-run half
+/// of the decode coverage, and <see cref="SampleRecordings"/> carries the
+/// real-traffic half on machines that have it. Regenerate with
+/// tools\make-test-audio.ps1.
+/// </remarks>
+public static class FixtureAudio
+{
+    private static string Dir => Path.Combine(AppContext.BaseDirectory, "Fixtures");
+
+    /// <summary>3.0 seconds of frequency sweep.</summary>
+    public static string Sweep3s => Path.Combine(Dir, "20260101_120000TestSystem__TO_100_FROM_200.mp3");
+
+    /// <summary>0.6 seconds, under the one-second minimum-length pad.</summary>
+    public static string Short06s => Path.Combine(Dir, "20260101_120001TestSystem__TO_100_FROM_201.mp3");
+
+    /// <summary>2.0 seconds of modulated two-tone.</summary>
+    public static string TwoTone2s => Path.Combine(Dir, "20260101_120002TestSystem__TO_101_FROM_202.mp3");
+
+    /// <summary>The 3-second sweep cut at 45% of its bytes, mid-stream.</summary>
+    public static string Truncated => Path.Combine(Dir, "20260101_120003TruncatedWrite__TO_102_FROM_203.mp3");
+
+    /// <summary>An ID3v2.4 header followed by bytes containing no MPEG frames.</summary>
+    public static string Frameless => Path.Combine(Dir, "20260101_120004FramelessHeader__TO_103_FROM_204.mp3");
+}
+
+/// <summary>
 /// Finds real recordings to test the decoder against, if this machine has any.
 /// </summary>
 /// <remarks>
