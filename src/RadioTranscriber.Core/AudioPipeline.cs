@@ -97,7 +97,7 @@ public static class AudioPipeline
         // release the file handle -- even if an exception is thrown on the way
         // out. It is C#'s equivalent of Python's "with" block, but it runs to
         // the end of the enclosing scope instead of needing its own indent.
-        using var reader = new AudioFileReader(path);
+        using var reader = OpenReader(path);
 
         // NAudio works by chaining "sample providers": each one wraps the
         // previous and transforms the audio as it is pulled through. Nothing is
@@ -172,6 +172,41 @@ public static class AudioPipeline
                        && decodedDuration < expectedDuration - allowance;
 
         return new DecodeResult(decoded, decodedDuration, expectedDuration, mismatch);
+    }
+
+    /// <summary>
+    /// Opens the file, translating Media Foundation's least helpful error.
+    /// </summary>
+    /// <remarks>
+    /// A file whose bytes contain no MPEG frames at all -- an ID3 header
+    /// followed by garbage, which is what a recorder killed at the very start
+    /// of a write leaves behind -- falls out of NAudio's MP3 path and into
+    /// MediaFoundationReader, which reports it as COMException 0xC00D36C4,
+    /// "the byte stream type of the given URL is unsupported". That message is
+    /// a dead end: it names neither the file's problem nor anything the user
+    /// could check. Measured against the real corrupt recording of 2026-08-14
+    /// and reproduced by the frameless test fixture.
+    ///
+    /// Translated to InvalidDataException for two readers. A person gets an
+    /// error that says what is actually wrong with the file. The pipeline gets
+    /// a type that cleanly means "the bytes are bad": corruption is
+    /// quarantined immediately, while IOException (including EndOfStream from
+    /// a half-written file) stays retryable.
+    /// </remarks>
+    private static AudioFileReader OpenReader(string path)
+    {
+        try
+        {
+            return new AudioFileReader(path);
+        }
+        catch (System.Runtime.InteropServices.COMException ex)
+            when (ex.HResult == unchecked((int)0xC00D36C4))
+        {
+            throw new InvalidDataException(
+                $"{Path.GetFileName(path)} contains no playable audio: no MPEG frames were found " +
+                "after the file header. The recording was most likely cut off at the start of " +
+                "writing, or the file is corrupt.", ex);
+        }
     }
 
     /// <summary>

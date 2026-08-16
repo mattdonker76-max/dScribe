@@ -188,15 +188,69 @@ public class AudioPipelineTests
 
     /// <summary>
     /// The 2026-08-14 corrupt file, reproduced: a plausible ID3v2.4 header and
-    /// then no MPEG frames at all. Today this surfaces as Media Foundation's
-    /// opaque 0xC00D36C4 "byte stream type unsupported". This test pins the
-    /// current behaviour so the planned friendlier error has a fixture to fire
-    /// on -- when that lands, tighten this to assert the new message.
+    /// then no MPEG frames at all. Media Foundation reports that as the opaque
+    /// COMException 0xC00D36C4, "byte stream type unsupported" -- a dead end
+    /// that names neither the file's problem nor anything checkable. Decode
+    /// translates it to an InvalidDataException that says what is wrong, and
+    /// the pipeline uses that type to quarantine immediately instead of
+    /// burning retries on bytes that cannot improve.
     /// </summary>
     [Fact]
-    public void A_frameless_file_throws_rather_than_hanging_or_returning_silence()
+    public void A_frameless_file_throws_an_error_naming_the_actual_problem()
     {
-        Assert.ThrowsAny<Exception>(() => AudioPipeline.Decode(FixtureAudio.Frameless));
+        var ex = Assert.Throws<InvalidDataException>(
+            () => AudioPipeline.Decode(FixtureAudio.Frameless));
+
+        Assert.Contains("MPEG frames", ex.Message);
+        Assert.Contains(Path.GetFileName(FixtureAudio.Frameless), ex.Message);
+
+        // The original COM error travels along for anyone debugging deeper.
+        Assert.NotNull(ex.InnerException);
+    }
+
+    // -----------------------------------------------------------------------
+    // Which failures are worth retrying
+    //
+    // The two fixture signatures want opposite handling, and the pipeline
+    // branches on exactly this classifier: a truncated (possibly still being
+    // written) file gets backoff and another attempt, corrupt bytes are
+    // quarantined at once.
+    // -----------------------------------------------------------------------
+
+    [Fact]
+    public void A_truncated_file_is_worth_retrying()
+    {
+        var ex = Record.Exception(() => AudioPipeline.Decode(FixtureAudio.Truncated));
+
+        Assert.NotNull(ex);
+        Assert.True(Recordings.ProcessingPipeline.IsWorthRetrying(ex!));
+    }
+
+    [Fact]
+    public void A_frameless_file_is_not_worth_retrying()
+    {
+        var ex = Record.Exception(() => AudioPipeline.Decode(FixtureAudio.Frameless));
+
+        Assert.NotNull(ex);
+        Assert.False(Recordings.ProcessingPipeline.IsWorthRetrying(ex!));
+    }
+
+    /// <summary>
+    /// The rest of the IOException family is the same transient story as a
+    /// truncated file: a writer still holding the file, a disk hiccup. An
+    /// unknown failure is not -- retrying it gives a poison file three free
+    /// chances to do whatever it did again.
+    /// </summary>
+    [Fact]
+    public void Sharing_violations_retry_and_unknown_failures_do_not()
+    {
+        Assert.True(Recordings.ProcessingPipeline.IsWorthRetrying(
+            new IOException("being used by another process")));
+
+        Assert.False(Recordings.ProcessingPipeline.IsWorthRetrying(
+            new InvalidOperationException("anything else")));
+        Assert.False(Recordings.ProcessingPipeline.IsWorthRetrying(
+            new System.Runtime.InteropServices.COMException("untranslated", unchecked((int)0xC00D36C4))));
     }
 
     // -----------------------------------------------------------------------

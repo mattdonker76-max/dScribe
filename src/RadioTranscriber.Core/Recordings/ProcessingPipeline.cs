@@ -1,4 +1,4 @@
-﻿// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
 // ProcessingPipeline.cs
 //
 // Joins the pieces: watch a folder, decode and transcribe each new recording,
@@ -82,6 +82,49 @@ public sealed class ProcessingPipeline(
     public event Action<DiscoveredRecording, Exception>? Failed;
 
     /// <summary>
+    /// How long to wait before each retry of a transient failure.
+    /// </summary>
+    /// <remarks>
+    /// Three attempts spanning about seventeen seconds. The transient case
+    /// this exists for is a file that looked settled but was still being
+    /// written -- or, as actually happened on 2026-08-14, was being read while
+    /// the machine was tearing itself down: two of the three recordings ever
+    /// quarantined decode perfectly today and would have survived on any
+    /// second attempt. The pipeline is serial, so the ceiling on what a
+    /// genuinely dead file can cost the queue is the sum of these delays,
+    /// once, before it is quarantined.
+    /// </remarks>
+    private static readonly TimeSpan[] RetryDelays =
+    [
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(10),
+    ];
+
+    /// <summary>
+    /// Whether a failure is worth another attempt, or the file itself is bad.
+    /// </summary>
+    /// <remarks>
+    /// The two failure signatures were established from fixtures and want
+    /// opposite handling. EndOfStreamException means the file stops mid-frame:
+    /// that is what a half-written file looks like, and the writer may simply
+    /// not be done -- retry. It derives from IOException, whose other family
+    /// members (a sharing violation from a writer still holding the file, a
+    /// transient disk error) are the same story, so the whole family retries.
+    ///
+    /// InvalidDataException means the bytes themselves are wrong -- no MPEG
+    /// frames at all, the translated 0xC00D36C4 -- and no number of retries
+    /// changes bad bytes, so it quarantines immediately rather than burning
+    /// seventeen seconds of queue time first. Conveniently it is not part of
+    /// the IOException family (it derives from SystemException, which the
+    /// compiler pointed out when this expression tried to exclude it), so the
+    /// rule needs no exclusion. Anything unrecognised also goes straight to
+    /// quarantine: retrying an unknown failure is how a poison file gets three
+    /// free chances to do whatever it did again.
+    /// </remarks>
+    public static bool IsWorthRetrying(Exception ex) => ex is IOException;
+
+    /// <summary>
     /// Consumes discovered recordings until the watcher stops or is cancelled.
     /// </summary>
     public async Task RunAsync(RecordingWatcher watcher, CancellationToken ct = default)
@@ -90,25 +133,40 @@ public sealed class ProcessingPipeline(
         // when the watcher shuts down, so this loop needs no polling or sleeping.
         await foreach (var recording in watcher.Recordings.ReadAllAsync(ct))
         {
-            try
+            var attempt = 0;
+
+            while (true)
             {
-                var result = await ProcessAsync(recording, ct);
-                Processed?.Invoke(result);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // One bad recording must not stop the watcher. A corrupt file
-                // mid-incident should cost us that clip, not the whole session.
-                //
-                // Moving it out of Live matters as much as reporting it: left
-                // in place, the periodic sweep would rediscover and re-fail it
-                // on every pass.
-                folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder);
-                Failed?.Invoke(recording, ex);
+                try
+                {
+                    var result = await ProcessAsync(recording, ct);
+                    Processed?.Invoke(result);
+                    break;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (IsWorthRetrying(ex) && attempt < RetryDelays.Length)
+                {
+                    // Nothing to undo before retrying: a failed ProcessAsync
+                    // has not moved the file, so it is still sitting in Live.
+                    await Task.Delay(RetryDelays[attempt], ct);
+                    attempt++;
+                }
+                catch (Exception ex)
+                {
+                    // Out of retries, or a failure retries cannot help. One bad
+                    // recording must not stop the watcher: a corrupt file
+                    // mid-incident should cost us that clip, not the session.
+                    //
+                    // Moving it out of Live matters as much as reporting it:
+                    // left in place, the periodic sweep would rediscover and
+                    // re-fail it on every pass.
+                    folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder);
+                    Failed?.Invoke(recording, ex);
+                    break;
+                }
             }
         }
     }
