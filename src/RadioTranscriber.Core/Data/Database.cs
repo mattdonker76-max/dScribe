@@ -22,7 +22,7 @@ public sealed class Database : IDisposable
     /// decide what to apply, so an existing user's database is upgraded in
     /// place rather than recreated -- their history is the valuable part.
     /// </summary>
-    private const int CurrentSchemaVersion = 3;
+    private const int CurrentSchemaVersion = 4;
 
     private readonly SqliteConnection _connection;
 
@@ -125,9 +125,37 @@ public sealed class Database : IDisposable
             version = 3;
         }
 
+        if (version < 4)
+        {
+            // The quarantine's memory. Without it every monitoring start
+            // re-attempted permanently corrupt files forever, writing an
+            // identical failure each time -- which is how a log stops being
+            // read. "permanent" means the bytes themselves are bad; the
+            // recovery sweep skips those, and only a deliberate manual retry
+            // clears the flag.
+            Execute(FailuresTableSql);
+            version = 4;
+        }
+
         Execute("DELETE FROM schema_info;");
         Execute($"INSERT INTO schema_info (version) VALUES ({version});");
     }
+
+    /// <summary>
+    /// One definition, used by both the initial schema and the migration, so
+    /// a fresh database and an upgraded one cannot differ.
+    /// </summary>
+    private const string FailuresTableSql = """
+        CREATE TABLE IF NOT EXISTS failures (
+            filename        TEXT    NOT NULL UNIQUE,
+            error_type      TEXT    NOT NULL,
+            error           TEXT    NOT NULL,
+            permanent       INTEGER NOT NULL DEFAULT 0,
+            attempts        INTEGER NOT NULL DEFAULT 1,
+            first_failed_at TEXT    NOT NULL,
+            last_failed_at  TEXT    NOT NULL
+        );
+        """;
 
     private void CreateInitialSchema()
     {
@@ -196,6 +224,8 @@ public sealed class Database : IDisposable
                 updated_at TEXT NOT NULL
             );
             """, transaction);
+
+        Execute(FailuresTableSql, transaction);
 
         Execute("""
             CREATE TABLE alerts (

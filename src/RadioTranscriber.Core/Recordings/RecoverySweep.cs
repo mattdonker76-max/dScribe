@@ -37,9 +37,17 @@ public static class RecoverySweep
     /// </summary>
     /// <param name="folders">The recording folders to sweep.</param>
     /// <param name="knownFilenames">Every filename the database has a row for.</param>
-    public static RecoverySweepResult Run(RecordingFolders folders, IReadOnlySet<string> knownFilenames)
+    /// <param name="permanentlyQuarantined">Filenames whose bytes are known
+    /// bad. Skipped, or every monitoring start would re-attempt the same
+    /// corrupt file forever and record an identical failure each time. The
+    /// user's manual retry clears the flag when "try it anyway" is deliberate.</param>
+    public static RecoverySweepResult Run(
+        RecordingFolders folders,
+        IReadOnlySet<string> knownFilenames,
+        IReadOnlySet<string> permanentlyQuarantined)
     {
-        var retried = MoveBack(folders.Failed, folders.Live, _ => true);
+        var retried = MoveBack(folders.Failed, folders.Live,
+            name => !permanentlyQuarantined.Contains(name));
 
         // Only files the database has never heard of. A Transcribed file WITH
         // a row is simply done, and one whose audio was later removed by

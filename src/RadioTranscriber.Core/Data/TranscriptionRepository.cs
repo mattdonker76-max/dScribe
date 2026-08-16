@@ -180,6 +180,108 @@ public sealed class TranscriptionRepository(Database database)
         return ReadTranscriptions(command);
     }
 
+    // -----------------------------------------------------------------------
+    // The quarantine's memory
+    //
+    // Failures used to raise a transient status message and persist nothing,
+    // which had two costs. The next silent loss was as invisible as the last
+    // one - three quarantined recordings were only noticed when they broke an
+    // unrelated test. And once the recovery sweep existed, a permanently
+    // corrupt file would be re-attempted at every monitoring start forever,
+    // writing an identical failure each time, which is how a log stops being
+    // read.
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Records a processing failure, one row per filename.
+    /// </summary>
+    /// <param name="permanent">True when the bytes themselves are bad and no
+    /// retry can change the outcome. The recovery sweep skips these; only the
+    /// user's deliberate retry clears the flag.</param>
+    public void RecordFailure(string fileName, Exception error, bool permanent)
+    {
+        using var command = database.CreateCommand("""
+            INSERT INTO failures (filename, error_type, error, permanent, attempts, first_failed_at, last_failed_at)
+            VALUES ($file, $type, $error, $permanent, 1, $now, $now)
+            ON CONFLICT (filename) DO UPDATE SET
+                error_type     = excluded.error_type,
+                error          = excluded.error,
+                permanent      = excluded.permanent,
+                attempts       = attempts + 1,
+                last_failed_at = excluded.last_failed_at;
+            """);
+
+        command.Parameters.AddWithValue("$file", fileName);
+        command.Parameters.AddWithValue("$type", error.GetType().Name);
+        command.Parameters.AddWithValue("$error", error.Message);
+        command.Parameters.AddWithValue("$permanent", permanent ? 1 : 0);
+        command.Parameters.AddWithValue("$now", ToDb(DateTime.Now));
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Forgets a failure: the file finally processed, or the user chose to
+    /// retry it anyway.
+    /// </summary>
+    public void ClearFailure(string fileName)
+    {
+        using var command = database.CreateCommand("DELETE FROM failures WHERE filename = $file;");
+        command.Parameters.AddWithValue("$file", fileName);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Filenames whose bytes are known to be bad, for the sweep to skip.
+    /// </summary>
+    public IReadOnlySet<string> GetPermanentlyQuarantined()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        using var command = database.CreateCommand("SELECT filename FROM failures WHERE permanent = 1;");
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read()) names.Add(reader.GetString(0));
+
+        return names;
+    }
+
+    /// <param name="Permanent">The bytes are bad; retrying cannot help.</param>
+    public sealed record StoredFailure(
+        string FileName,
+        string ErrorType,
+        string Error,
+        bool Permanent,
+        int Attempts,
+        DateTime FirstFailedAt,
+        DateTime LastFailedAt);
+
+    /// <summary>Every recorded failure, most recent first.</summary>
+    public List<StoredFailure> GetFailures()
+    {
+        using var command = database.CreateCommand("""
+            SELECT filename, error_type, error, permanent, attempts, first_failed_at, last_failed_at
+            FROM failures
+            ORDER BY last_failed_at DESC;
+            """);
+
+        var results = new List<StoredFailure>();
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            results.Add(new StoredFailure(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt64(3) != 0,
+                (int)reader.GetInt64(4),
+                FromDb(reader.GetString(5)),
+                FromDb(reader.GetString(6))));
+        }
+
+        return results;
+    }
+
     /// <summary>
     /// Every recording filename the database has a row for.
     /// </summary>

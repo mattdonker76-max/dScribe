@@ -49,7 +49,7 @@ public class RecoverySweepTests : IDisposable
         Put(_folders.Failed, "a.mp3");
         Put(_folders.Failed, "b.wav");
 
-        var result = RecoverySweep.Run(_folders, NoRows);
+        var result = RecoverySweep.Run(_folders, NoRows, NoRows);
 
         Assert.Equal(2, result.RetriedFromFailed);
         Assert.True(File.Exists(Path.Combine(_folders.Live, "a.mp3")));
@@ -66,7 +66,7 @@ public class RecoverySweepTests : IDisposable
     {
         Put(_folders.Transcribed, "orphan.mp3");
 
-        var result = RecoverySweep.Run(_folders, NoRows);
+        var result = RecoverySweep.Run(_folders, NoRows, NoRows);
 
         Assert.Equal(1, result.RecoveredFromTranscribed);
         Assert.True(File.Exists(Path.Combine(_folders.Live, "orphan.mp3")));
@@ -81,7 +81,7 @@ public class RecoverySweepTests : IDisposable
     {
         Put(_folders.Transcribed, "done.mp3");
 
-        var result = RecoverySweep.Run(_folders, Rows("done.mp3"));
+        var result = RecoverySweep.Run(_folders, Rows("done.mp3"), NoRows);
 
         Assert.Equal(0, result.RecoveredFromTranscribed);
         Assert.True(File.Exists(Path.Combine(_folders.Transcribed, "done.mp3")));
@@ -92,7 +92,7 @@ public class RecoverySweepTests : IDisposable
     {
         Put(_folders.Transcribed, "MiXeD.mp3");
 
-        var result = RecoverySweep.Run(_folders, Rows("mixed.MP3"));
+        var result = RecoverySweep.Run(_folders, Rows("mixed.MP3"), NoRows);
 
         Assert.Equal(0, result.RecoveredFromTranscribed);
     }
@@ -108,7 +108,7 @@ public class RecoverySweepTests : IDisposable
     {
         Put(_folders.Failed, "failed-but-known.mp3");
 
-        var result = RecoverySweep.Run(_folders, Rows("failed-but-known.mp3"));
+        var result = RecoverySweep.Run(_folders, Rows("failed-but-known.mp3"), NoRows);
 
         Assert.Equal(1, result.RetriedFromFailed);
     }
@@ -119,7 +119,7 @@ public class RecoverySweepTests : IDisposable
         Put(_folders.Failed, "notes.txt");
         Put(_folders.Failed, "real.mp3");
 
-        var result = RecoverySweep.Run(_folders, NoRows);
+        var result = RecoverySweep.Run(_folders, NoRows, NoRows);
 
         Assert.Equal(1, result.RetriedFromFailed);
         Assert.True(File.Exists(Path.Combine(_folders.Failed, "notes.txt")));
@@ -136,16 +136,45 @@ public class RecoverySweepTests : IDisposable
         Put(_folders.Live, "same.mp3");
         Put(_folders.Failed, "same.mp3");
 
-        var result = RecoverySweep.Run(_folders, NoRows);
+        var result = RecoverySweep.Run(_folders, NoRows, NoRows);
 
         Assert.Equal(0, result.RetriedFromFailed);
         Assert.True(File.Exists(Path.Combine(_folders.Failed, "same.mp3")));
     }
 
+    /// <summary>
+    /// The quarantine's memory. A file whose bytes are known bad must not be
+    /// re-attempted at every monitoring start forever, recording an identical
+    /// failure each time - which is how a log stops being read. Only the
+    /// user's deliberate manual retry clears the flag.
+    /// </summary>
+    [Fact]
+    public void A_permanently_quarantined_file_is_left_in_failed()
+    {
+        Put(_folders.Failed, "corrupt.mp3");
+        Put(_folders.Failed, "transient.mp3");
+
+        var result = RecoverySweep.Run(_folders, NoRows, Rows("corrupt.mp3"));
+
+        Assert.Equal(1, result.RetriedFromFailed);
+        Assert.True(File.Exists(Path.Combine(_folders.Failed, "corrupt.mp3")));
+        Assert.True(File.Exists(Path.Combine(_folders.Live, "transient.mp3")));
+    }
+
+    [Fact]
+    public void Permanent_matching_ignores_case_because_ntfs_does()
+    {
+        Put(_folders.Failed, "CoRrUpT.mp3");
+
+        var result = RecoverySweep.Run(_folders, NoRows, Rows("corrupt.MP3"));
+
+        Assert.Equal(0, result.RetriedFromFailed);
+    }
+
     [Fact]
     public void Empty_folders_sweep_to_nothing()
     {
-        var result = RecoverySweep.Run(_folders, NoRows);
+        var result = RecoverySweep.Run(_folders, NoRows, NoRows);
 
         Assert.Equal(0, result.RetriedFromFailed);
         Assert.Equal(0, result.RecoveredFromTranscribed);
@@ -156,7 +185,7 @@ public class RecoverySweepTests : IDisposable
     {
         Directory.Delete(_folders.Failed, recursive: true);
 
-        var result = RecoverySweep.Run(_folders, NoRows);
+        var result = RecoverySweep.Run(_folders, NoRows, NoRows);
 
         Assert.Equal(0, result.RetriedFromFailed);
     }

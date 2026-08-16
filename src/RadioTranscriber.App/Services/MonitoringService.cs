@@ -195,7 +195,9 @@ public sealed class MonitoringService
         try
         {
             var recovered = await Task.Run(() =>
-                RecoverySweep.Run(folders, App.Repository.GetFilenames()));
+                RecoverySweep.Run(folders,
+                    App.Repository.GetFilenames(),
+                    App.Repository.GetPermanentlyQuarantined()));
 
             if (recovered.RetriedFromFailed > 0 || recovered.RecoveredFromTranscribed > 0)
             {
@@ -244,6 +246,11 @@ public sealed class MonitoringService
             {
                 App.Repository.Save(result);
 
+                // A success wipes any failure record: a file that eventually
+                // processed is not a failure, and leaving the stale row would
+                // make the failures list lie.
+                App.Repository.ClearFailure(result.Recording.Metadata.FileName);
+
                 // Retention runs here rather than on a timer: it only has work
                 // to do when something new arrives, and this keeps it off a
                 // background thread that would contend for the same database.
@@ -276,7 +283,29 @@ public sealed class MonitoringService
         };
 
         pipeline.Failed += (recording, ex) =>
+        {
+            // Persisted, not just flashed in the status bar. The three
+            // recordings this app has ever lost were only noticed because they
+            // broke an unrelated test; a failure with no record is invisible.
+            //
+            // "Permanent" means the bytes themselves are bad -- the translated
+            // no-MPEG-frames error -- so the recovery sweep stops re-attempting
+            // the same corrupt file at every start. Everything else stays
+            // eligible for the next sweep.
+            try
+            {
+                App.Repository.RecordFailure(
+                    recording.Metadata.FileName, ex, permanent: ex is InvalidDataException);
+                FailureLog.Append(recording.Metadata.FileName, ex);
+            }
+            catch (Exception record)
+            {
+                // Failing to record a failure must not disturb monitoring.
+                dispatcher.TryEnqueue(() => Problem?.Invoke($"Could not record a failure: {record.Message}"));
+            }
+
             dispatcher.TryEnqueue(() => Problem?.Invoke($"{recording.Metadata.FileName}: {ex.Message}"));
+        };
 
         _watcher.Start(_cancellation.Token);
         _pumpTask = Task.Run(() => pipeline.RunAsync(_watcher, _cancellation.Token));
