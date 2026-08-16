@@ -41,3 +41,6 @@ AppPackages/
 
 # Built distribution (contains the MSIX)
 dist/
+
+# Test-signing material - the private key never enters git.
+tools/certs/
