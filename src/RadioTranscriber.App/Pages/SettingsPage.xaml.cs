@@ -7,7 +7,6 @@ using RadioTranscriber.Core.Alerts;
 using RadioTranscriber.Core.Data;
 using RadioTranscriber.Core.Models;
 using RadioTranscriber.Core.Recordings;
-using Windows.Storage.Pickers;
 
 namespace RadioTranscriber.App.Pages;
 
@@ -634,55 +633,31 @@ public sealed partial class SettingsPage : Page
     }
 
     // -----------------------------------------------------------------------
-    // Pickers
-    //
-    // WinUI 3 pickers must be told which window owns them. In UWP there was
-    // only one window so the system knew; here, without InitializeWithWindow
-    // the picker throws instead of opening.
+    // Pickers -- all through Services.Pickers, which owns the why.
     // -----------------------------------------------------------------------
-
-    private nint WindowHandle => WinRT.Interop.WindowNative.GetWindowHandle(App.Main);
 
     private async void OnBrowseClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.ComputerFolder };
-        picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
-
-        var folder = await picker.PickSingleFolderAsync();
-        if (folder is not null) FolderBox.Text = folder.Path;
+        var folder = await Pickers.PickFolderAsync();
+        if (folder is not null) FolderBox.Text = folder;
     }
 
     private async void OnBrowseModelFolderClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FolderPicker { SuggestedStartLocation = PickerLocationId.ComputerFolder };
-        picker.FileTypeFilter.Add("*");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
-
-        var folder = await picker.PickSingleFolderAsync();
+        var folder = await Pickers.PickFolderAsync();
         if (folder is null) return;
 
-        ModelFolderBox.Text = folder.Path;
+        ModelFolderBox.Text = folder;
 
         // Re-scan straight away so the user sees which models that folder
         // already contains, rather than having to save and come back.
-        _settings.ModelFolder = folder.Path;
+        _settings.ModelFolder = folder;
         await LoadModelsAsync();
-    }
-
-    private async Task<string?> PickFileAsync(params string[] extensions)
-    {
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-        foreach (var extension in extensions) picker.FileTypeFilter.Add(extension);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
-
-        var file = await picker.PickSingleFileAsync();
-        return file?.Path;
     }
 
     private async void OnImportTalkgroupsClick(object sender, RoutedEventArgs e)
     {
-        var path = await PickFileAsync(".xlsx", ".xls");
+        var path = await Pickers.PickFileAsync(".xlsx", ".xls");
         if (path is null) return;
 
         RunImport(() =>
@@ -695,7 +670,7 @@ public sealed partial class SettingsPage : Page
 
     private async void OnImportRadiosClick(object sender, RoutedEventArgs e)
     {
-        var path = await PickFileAsync(".xlsx", ".xls");
+        var path = await Pickers.PickFileAsync(".xlsx", ".xls");
         if (path is null) return;
 
         RunImport(() =>
@@ -708,7 +683,7 @@ public sealed partial class SettingsPage : Page
 
     private async void OnImportHistoryClick(object sender, RoutedEventArgs e)
     {
-        var path = await PickFileAsync(".json");
+        var path = await Pickers.PickFileAsync(".json");
         if (path is null) return;
 
         RunImport(() =>
@@ -770,7 +745,7 @@ public sealed partial class SettingsPage : Page
     /// </remarks>
     private async void OnImportLogbookClick(object sender, RoutedEventArgs e)
     {
-        var path = await PickFileAsync(".csv");
+        var path = await Pickers.PickFileAsync(".csv");
         if (path is null) return;
 
         try

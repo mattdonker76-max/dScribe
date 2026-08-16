@@ -14,7 +14,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using RadioTranscriber.App.Services;
 using RadioTranscriber.Core.Data;
-using Windows.Storage.Pickers;
 
 namespace RadioTranscriber.App.Pages;
 
@@ -89,16 +88,9 @@ public sealed partial class SettingsPage
     {
         var settings = AppSettings.Load();
 
-        var picker = new FileSavePicker
-        {
-            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            SuggestedFileName = $"radio-transcriber-backup-{DateTime.Now:yyyy-MM-dd}",
-        };
-        picker.FileTypeChoices.Add("Backup archive", [".zip"]);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
-
-        var file = await picker.PickSaveFileAsync();
-        if (file is null) return false;
+        var path = await Pickers.PickSaveAsync(
+            "Backup archive", ".zip", $"radio-transcriber-backup-{DateTime.Now:yyyy-MM-dd}");
+        if (path is null) return false;
 
         BackupResultText.Text = "Exporting...";
         BackupResultText.Foreground = Brush("TextMutedBrush");
@@ -111,19 +103,19 @@ public sealed partial class SettingsPage
             // thousands of files and would otherwise freeze the window.
             var manifest = await Task.Run(() => BackupArchive.Export(
                 App.Database,
-                file.Path,
+                path,
                 settings.ConfigFolder,
                 settings.Folders.Transcribed,
                 includeAudio,
                 AppVersion,
                 progress));
 
-            var size = new FileInfo(file.Path).Length / 1024.0 / 1024;
+            var size = new FileInfo(path).Length / 1024.0 / 1024;
 
             BackupResultText.Text =
                 $"Exported {manifest.TranscriptionCount:N0} transcriptions" +
                 (manifest.IncludesAudio ? $" and {manifest.AudioFileCount:N0} audio files" : "") +
-                $" to {file.Path} ({size:N1} MB)";
+                $" to {path} ({size:N1} MB)";
             BackupResultText.Foreground = Brush("SuccessBrush");
             return true;
         }
@@ -137,16 +129,12 @@ public sealed partial class SettingsPage
 
     private async void OnImportBackupClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-        picker.FileTypeFilter.Add(".zip");
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowHandle);
-
-        var file = await picker.PickSingleFileAsync();
+        var file = await Pickers.PickFileAsync(".zip");
         if (file is null) return;
 
         // Read the manifest before asking anything, so the dialog can describe
         // what is actually in the file rather than what we hope is.
-        var manifest = BackupArchive.PeekManifest(file.Path);
+        var manifest = BackupArchive.PeekManifest(file);
         if (manifest is null)
         {
             BackupResultText.Text = "That file is not a dScribe backup.";
@@ -167,7 +155,7 @@ public sealed partial class SettingsPage
 
             var result = await Task.Run(() => BackupArchive.Import(
                 App.Database,
-                file.Path,
+                file,
                 settings.ConfigFolder,
                 settings.Folders.Transcribed,
                 replace.Value,

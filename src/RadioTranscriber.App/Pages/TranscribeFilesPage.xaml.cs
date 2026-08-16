@@ -25,7 +25,6 @@ using RadioTranscriber.Core;
 using RadioTranscriber.Core.Alerts;
 using RadioTranscriber.Core.Models;
 using RadioTranscriber.Core.Recordings;
-using Windows.Storage.Pickers;
 
 namespace RadioTranscriber.App.Pages;
 
@@ -61,18 +60,10 @@ public sealed partial class TranscribeFilesPage : Page
 
     private async void OnChooseFilesClick(object sender, RoutedEventArgs e)
     {
-        var picker = new FileOpenPicker { ViewMode = PickerViewMode.List };
-        picker.FileTypeFilter.Add(".wav");
-        picker.FileTypeFilter.Add(".mp3");
+        var files = await Pickers.PickFilesAsync(".wav", ".mp3");
+        if (files.Count == 0) return;
 
-        // WinUI 3 pickers need an owning window or they throw instead of opening.
-        WinRT.Interop.InitializeWithWindow.Initialize(
-            picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Main));
-
-        var files = await picker.PickMultipleFilesAsync();
-        if (files is null || files.Count == 0) return;
-
-        await RunAsync(files.Select(f => f.Path).ToList());
+        await RunAsync(files.ToList());
     }
 
     private void OnCancelClick(object sender, RoutedEventArgs e)

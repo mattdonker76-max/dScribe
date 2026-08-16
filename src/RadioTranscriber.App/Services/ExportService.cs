@@ -9,7 +9,6 @@
 // ---------------------------------------------------------------------------
 
 using System.Diagnostics;
-using Windows.Storage.Pickers;
 
 namespace RadioTranscriber.App.Services;
 
@@ -19,24 +18,14 @@ public static class ExportService
     /// <returns>The saved path, or null if the user cancelled.</returns>
     public static async Task<string?> SaveHtmlAsync(string html, string suggestedName)
     {
-        var picker = new FileSavePicker
-        {
-            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            // Date-stamped so repeated exports do not silently overwrite each
-            // other, and so the file is self-describing once it leaves the app.
-            SuggestedFileName = $"{suggestedName}-{DateTime.Now:yyyy-MM-dd}",
-        };
+        // Date-stamped so repeated exports do not silently overwrite each
+        // other, and so the file is self-describing once it leaves the app.
+        var path = await Pickers.PickSaveAsync(
+            "Web page", ".html", $"{suggestedName}-{DateTime.Now:yyyy-MM-dd}");
+        if (path is null) return null;
 
-        picker.FileTypeChoices.Add("Web page", [".html"]);
-
-        // WinUI 3 pickers need an owning window or they throw instead of opening.
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Main));
-
-        var file = await picker.PickSaveFileAsync();
-        if (file is null) return null;
-
-        await File.WriteAllTextAsync(file.Path, html);
-        return file.Path;
+        await File.WriteAllTextAsync(path, html);
+        return path;
     }
 
     /// <summary>
@@ -49,20 +38,12 @@ public static class ExportService
     /// </remarks>
     public static async Task<string?> SaveCsvAsync(string csv, string suggestedName)
     {
-        var picker = new FileSavePicker
-        {
-            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            SuggestedFileName = $"{suggestedName}-{DateTime.Now:yyyy-MM-dd}",
-        };
+        var path = await Pickers.PickSaveAsync(
+            "Comma-separated values", ".csv", $"{suggestedName}-{DateTime.Now:yyyy-MM-dd}");
+        if (path is null) return null;
 
-        picker.FileTypeChoices.Add("Comma-separated values", [".csv"]);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Main));
-
-        var file = await picker.PickSaveFileAsync();
-        if (file is null) return null;
-
-        await File.WriteAllTextAsync(file.Path, csv, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-        return file.Path;
+        await File.WriteAllTextAsync(path, csv, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        return path;
     }
 
     /// <summary>
