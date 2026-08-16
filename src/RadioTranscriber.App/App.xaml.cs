@@ -61,31 +61,62 @@ public partial class App : Application
     /// other trace: the process is going away, so a status message has nobody
     /// to show it to.
     /// </remarks>
-    public static void LogShutdownProblem(string what, Exception ex)
-    {
-        try
-        {
-            var directory = Path.GetDirectoryName(CrashLogPath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-            File.AppendAllText(CrashLogPath,
-                $"""
-
-                ===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====
-                Shutdown step failed: {what}
-                {ex}
-
-                """);
-        }
-        catch (Exception)
-        {
-            // Nothing sensible left to do while the process is going away.
-        }
-    }
+    public static void LogShutdownProblem(string what, Exception ex) =>
+        AppendCrashLog($"Shutdown step failed: {what}\n{ex}");
 
     /// <summary>Where crash details are written.</summary>
     public static string CrashLogPath =>
         Path.Combine(Path.GetDirectoryName(Database.DefaultPath) ?? ".", "crash.log");
+
+    // A megabyte of stack traces is years of them. The cap exists for the
+    // abnormal case: something throwing on a timer in a machine that runs
+    // this app 24/7 and is never looked at.
+    private const long CrashLogMaxBytes = 1024 * 1024;
+
+    private static readonly object CrashLogGate = new();
+
+    /// <summary>
+    /// Appends one timestamped entry to crash.log, trimming the oldest half
+    /// once the file outgrows its cap.
+    /// </summary>
+    /// <remarks>
+    /// The single writer for what used to be four independent
+    /// File.AppendAllText sites, none of which capped the file. Never throws:
+    /// logging must never be the thing that crashes the crash handler.
+    /// </remarks>
+    public static void AppendCrashLog(string entry)
+    {
+        try
+        {
+            lock (CrashLogGate)
+            {
+                var directory = Path.GetDirectoryName(CrashLogPath);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+                File.AppendAllText(CrashLogPath,
+                    $"""
+
+                    ===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====
+                    {entry}
+
+                    """);
+
+                var info = new FileInfo(CrashLogPath);
+                if (info.Length <= CrashLogMaxBytes) return;
+
+                // Keep the newest half, cut on an entry boundary so the file
+                // never starts mid-stack-trace. Anchored to a line start:
+                // bare "=====" would also match the end of a header line.
+                var text = File.ReadAllText(CrashLogPath);
+                var cut = text.IndexOf("\n=====", text.Length / 2, StringComparison.Ordinal);
+                if (cut > 0) File.WriteAllText(CrashLogPath, text[(cut + 1)..]);
+            }
+        }
+        catch (Exception)
+        {
+            // See the remark.
+        }
+    }
 
     public App()
     {
@@ -95,27 +126,7 @@ public partial class App : Application
         // an "Exception code 0xc000027b" in the Windows event log, which says
         // nothing about what actually went wrong. Writing the real exception
         // to a file makes support possible.
-        UnhandledException += (_, e) =>
-        {
-            try
-            {
-                var directory = Path.GetDirectoryName(CrashLogPath);
-                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-                File.AppendAllText(CrashLogPath,
-                    $"""
-
-                    ===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====
-                    {e.Message}
-                    {e.Exception}
-
-                    """);
-            }
-            catch (IOException)
-            {
-                // Logging must never be the thing that crashes the crash handler.
-            }
-        };
+        UnhandledException += (_, e) => AppendCrashLog($"{e.Message}\n{e.Exception}");
     }
 
     /// <summary>
@@ -158,6 +169,16 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Diagnostic: writes one entry through the capped crash logger and
+        // exits. Exists so the cap is provable from outside the process --
+        // there is no other way to make this code path run on demand.
+        if (Environment.GetCommandLineArgs().Contains("--test-crash-log"))
+        {
+            AppendCrashLog("Test entry (--test-crash-log).");
+            Exit();
+            return;
+        }
+
         // Before anything else, and in particular before the database is
         // opened. A second instance that got as far as opening the database
         // would already be contending with the first for it.

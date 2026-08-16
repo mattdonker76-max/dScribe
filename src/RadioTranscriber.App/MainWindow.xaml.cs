@@ -89,17 +89,8 @@ public sealed partial class MainWindow : Window
             // time: the app fell back to first-launch sizing and looked like it
             // had simply ignored the saved position, with nothing anywhere to
             // say an exception had happened at all.
-            try
-            {
-                File.AppendAllText(App.CrashLogPath,
-                    $"{Environment.NewLine}===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====" +
-                    $"{Environment.NewLine}Could not restore the window position; " +
-                    $"opening on the primary display instead.{Environment.NewLine}{ex}{Environment.NewLine}");
-            }
-            catch (Exception)
-            {
-                // Nothing useful left to do if even the log cannot be written.
-            }
+            App.AppendCrashLog(
+                $"Could not restore the window position; opening on the primary display instead.\n{ex}");
         }
 
         SetInitialSize();

@@ -130,14 +130,7 @@ public static class Pickers
     {
         try
         {
-            File.AppendAllText(App.CrashLogPath,
-                $"""
-
-                ===== {DateTime.Now:yyyy-MM-dd HH:mm:ss} =====
-                A file picker failed to open (shown to the user):
-                {ex}
-
-                """);
+            App.AppendCrashLog($"A file picker failed to open (shown to the user):\n{ex}");
 
             await new ContentDialog
             {

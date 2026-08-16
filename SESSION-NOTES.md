@@ -38,9 +38,29 @@ click wipes the table via ClearAllFailures and the re-failure re-records
 fresh). Table is state after the latest judgment, log is history - consistent
 by design.
 
-Open next: icons/splash/nav-header mark (assets still placeholders), crash.log
-rotation (still unbounded, three writers), clean-machine trip (cold install,
-VC++ presence, ONNX/DirectML strip - one visit, three answers).
+**Brand art shipped** (`tools/make-brand-art.ps1`): every placeholder in
+Assets/ replaced, rendered from the DCW emblem geometry (arc/shield/eye,
+lifted verbatim from the site SVG) with GDI+ - regenerating is one command.
+Eye-only at small sizes (simplified to solid almond + punched pupil; the full
+iris detail turned to three blobs under 32px on a pixel proof sheet), full
+emblem at 48+/tiles, emblem + dScribe-in-Tektur lockup on wide tile and
+splash. Ico hand-packed (PowerShell trap: byte[] return unrolled -> 125-byte
+ico of pure header; comma-return fix commented). Nav pane header carries the
+eye above the wordmark; the beside-layout was captured and rejected (crowds
+the hamburger). Content items needed CopyToOutputDirectory - Content alone
+reaches only the MSIX package, and unpackaged ms-appx resolves against the
+loose output folder. MSIX rebuilt/signed/installed with the new art and
+uninstalled again.
+
+**crash.log capped** at 1 MB via `App.AppendCrashLog`, the single writer for
+what were four independent uncapped AppendAllText sites. Trim keeps the
+newest half, cut on an entry boundary. Proven live with `--test-crash-log`
+(a diagnostic that exists precisely so this path can be run on demand):
+1.24 MB file -> 621 KB after one real append, first line a full header.
+
+Open next: clean-machine trip (cold install, VC++ presence, ONNX/DirectML
+strip - one visit, three answers), VC++ app-local licence question, fresh
+marketing captures once Matt approves the art.
 
 ## 2026-08-15/16 - Failure recovery closes the loop
 
