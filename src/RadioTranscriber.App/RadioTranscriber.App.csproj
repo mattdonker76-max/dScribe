@@ -86,8 +86,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Tile and logo images referenced by the manifest. -->
-    <Content Include="Assets\**\*.png" />
+    <!-- Tile and logo images referenced by the manifest, plus NavMark.png
+         which the window loads at runtime via ms-appx. CopyToOutputDirectory
+         puts them beside the exe: Content alone only reaches the MSIX
+         package, and an unpackaged run resolves ms-appx against the loose
+         output folder, where the image otherwise is not. -->
+    <Content Include="Assets\**\*.png" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Assets\AppIcon.ico" />
 
     <!--

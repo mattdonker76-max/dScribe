@@ -28,7 +28,15 @@
             SelectionChanged="OnNavSelectionChanged">
 
             <muxc:NavigationView.PaneHeader>
-                <StackPanel Margin="4,12,4,20">
+                <StackPanel Margin="4,14,4,20">
+                    <!-- The DCW eye, rendered at 2x by tools/make-brand-art.ps1
+                         so it stays crisp on 150% displays. Stacked above the
+                         wordmark (STATUS 3.11); the beside-the-wordmark layout
+                         was tried and crowds the hamburger button. -->
+                    <Image Source="ms-appx:///Assets/NavMark.png"
+                           Width="40" Height="40"
+                           HorizontalAlignment="Left"
+                           Margin="4,0,0,8" />
                     <TextBlock Text="dScribe"
                                FontSize="19"
                                FontWeight="SemiBold"
