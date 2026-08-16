@@ -181,6 +181,27 @@ public sealed class TranscriptionRepository(Database database)
     }
 
     /// <summary>
+    /// Every recording filename the database has a row for.
+    /// </summary>
+    /// <remarks>
+    /// For the recovery sweep, which has to tell "processed and moved" apart
+    /// from "moved and then the row was never written" - the crash window
+    /// between the file move and the database save. Case-insensitive, because
+    /// NTFS is.
+    /// </remarks>
+    public IReadOnlySet<string> GetFilenames()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        using var command = database.CreateCommand("SELECT filename FROM transcriptions;");
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read()) names.Add(reader.GetString(0));
+
+        return names;
+    }
+
+    /// <summary>
     /// One stored transcription by its recording's filename, or null.
     /// </summary>
     /// <remarks>

@@ -188,6 +188,30 @@ public sealed class MonitoringService
             return;
         }
 
+        // Give quarantined and orphaned recordings their way back in before the
+        // watcher starts: the sweep moves them into Live, and the watcher's
+        // first pass delivers them through the normal pipeline. Off the UI
+        // thread because it lists folders and may move files.
+        try
+        {
+            var recovered = await Task.Run(() =>
+                RecoverySweep.Run(folders, App.Repository.GetFilenames()));
+
+            if (recovered.RetriedFromFailed > 0 || recovered.RecoveredFromTranscribed > 0)
+            {
+                dispatcher.TryEnqueue(() => Problem?.Invoke(
+                    $"Retrying {recovered.RetriedFromFailed} failed and recovering "
+                  + $"{recovered.RecoveredFromTranscribed} unrecorded recording(s) from earlier sessions."));
+            }
+        }
+        catch (Exception ex)
+        {
+            // The sweep is a rescue, and a rescue that fails must not stop
+            // monitoring from starting - that would trade recorded history for
+            // live traffic, the wrong direction.
+            dispatcher.TryEnqueue(() => Problem?.Invoke($"Recovery sweep failed: {ex.Message}"));
+        }
+
         var alertRules = await AlertRules.LoadAsync(settings.AlertsConfigPath);
 
         // Read the disabled set once and test membership per recording, rather

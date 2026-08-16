@@ -65,6 +65,21 @@ public sealed class RecordingFolders
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         "dScribe");
 
+    /// <summary>
+    /// Whether a filename is one of the audio formats this app processes.
+    /// </summary>
+    /// <remarks>
+    /// Shared by the watcher and the recovery sweep so the two can never
+    /// disagree about what counts as a recording.
+    /// </remarks>
+    public static bool IsAudioFile(string fileName)
+    {
+        var extension = Path.GetExtension(fileName);
+
+        return extension.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase);
+    }
+
     public void EnsureCreated()
     {
         foreach (var folder in new[] { Live, Transcribed, Failed, DailyDigest })

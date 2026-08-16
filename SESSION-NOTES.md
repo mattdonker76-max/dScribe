@@ -1,5 +1,51 @@
 # Session Notes
 
+## 2026-08-15/16 - Failure recovery closes the loop
+
+The headline: **the two recordings quarantined by the 2026-08-14 close-crash
+are now transcribed** ("Well, we'll do it for a few minutes." / "Never
+forget."), recovered automatically by the new startup sweep. The genuinely
+corrupt third file re-quarantined itself with an error that names the problem.
+Verified live against the real backlog: 238 files drained in ~4.5 minutes,
+exactly one returned to Failed.
+
+How the pieces fit (each provable alone, designed to compose):
+
+- **Failure classification** (`ProcessingPipeline.IsWorthRetrying`): the
+  IOException family (truncated/half-written, sharing violations) retries;
+  `InvalidDataException` (the translated `0xC00D36C4`, no MPEG frames) and
+  anything unknown quarantines immediately.
+- **Retry is re-delivery, not sleep**: file stays in Live, the watcher's new
+  `Forget(path)` lets its 15-second sweep re-deliver through the normal path.
+  The serial queue never waits. Checked first: the watchdog clock starts
+  inside `TranscribeAsync`, so a queued clip is on no clock and the feared
+  starvation mode cannot happen - the inline `Task.Delay` version cost latency
+  only, and was replaced for that.
+- **RecoverySweep at monitoring start**: moves everything in Failed, plus any
+  Transcribed file with no database row (the move-before-save crash window),
+  back to Live. Recovery is just a move - the watcher owns the one pipeline.
+  Safe because Save is an upsert on filename.
+
+Also this session: MSIX **installed and launched for the first time ever**
+(test-signed via `tools/make-test-cert.ps1` + `build-signed-package.ps1`;
+per-user TrustedPeople sufficed, no elevation). Package down to 118.7 MB:
+strip-target fixed (`/macos-` + extension matching) and the CPU whisper
+runtime moved off Core to EngineProto - the app is Vulkan-only by design and
+shipped a backend it could never load. `CLAUDE.md` rewritten for free-dScribe
+(licence: **undecided, Apache-2.0 intended, blocked on legal review of the
+digests - no LICENSE file yet**). `tools/Installer` deleted. Square corners.
+HTML exports carry embedded subset Tektur/Outfit (~38 KB/export), one file
+adapting via `prefers-color-scheme`, print forces light, colours pinned to
+Palette.xaml by test. Synthetic audio fixtures committed (real traffic stays
+out of the repo); 141 tests. CI note: no test loads a model, so agents need no
+GPU (see tests/README).
+
+Open next: manual "retry failed" UI + surfacing the Failed count, the rotated
+failure log (crash.log still unbounded, three writers), session-end handling
+(WM_ENDSESSION), alert-config fail-loud, icons/splash/nav mark (assets still
+placeholders), ONNX/DirectML question (now testable via clean-machine
+install).
+
 ## 2026-08-11 — Phase 4: WinUI 3 interface
 
 The app runs, in the Mockup A palette, showing real data. Six pages:
