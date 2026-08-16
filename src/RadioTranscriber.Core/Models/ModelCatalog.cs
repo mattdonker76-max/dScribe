@@ -90,8 +90,8 @@ public sealed class ModelCatalog
     /// Note that "small" is deliberately absent. It benchmarked fastest by a
     /// wide margin but transcribed "El Paso County" as "Mail Paso County" and
     /// rendered street numbers digit-by-digit, which breaks address search.
-    /// Offering it would invite users to pick it on speed and quietly get worse
-    /// results in a product they paid for.
+    /// Offering it would invite users to pick it on speed and quietly get
+    /// worse transcripts without knowing why.
     /// </summary>
     public static ModelCatalog BuiltIn { get; } = new()
     {
