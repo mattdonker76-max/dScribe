@@ -58,6 +58,20 @@ public static class RecoverySweep
         return new RecoverySweepResult(retried, recovered);
     }
 
+    /// <summary>
+    /// The user's "try it anyway": returns everything in Failed to Live, with
+    /// no regard for the quarantine's memory.
+    /// </summary>
+    /// <remarks>
+    /// The automatic sweep is deliberately unable to do this -- it skips files
+    /// whose bytes are known bad, or every start would re-attempt the same
+    /// corrupt file forever. Overriding that memory is a decision, so it
+    /// belongs to a button, not a schedule. The caller clears the failure
+    /// records alongside, so a file that fails again is judged fresh.
+    /// </remarks>
+    public static int RetryAllFailed(RecordingFolders folders) =>
+        MoveBack(folders.Failed, folders.Live, _ => true);
+
     private static int MoveBack(string from, string to, Func<string, bool> shouldMove)
     {
         if (!Directory.Exists(from)) return 0;

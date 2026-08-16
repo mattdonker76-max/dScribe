@@ -233,6 +233,20 @@ public sealed partial class DashboardPage : Page
         StatCards.Items.Add(CardFactory.StatCard("Alerts", $"{totals.Alerts:N0}", "AlertHighBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Talkgroups", $"{totals.Talkgroups:N0}", "TextPrimaryBrush"));
         StatCards.Items.Add(CardFactory.StatCard("Units", $"{totals.Radios:N0}", "TextPrimaryBrush"));
+
+        // Only when there is something to report. Recordings failing is signal
+        // by the same rule that colours Pending and Alerts, but a permanent
+        // "Failed 0" card would be decoration -- and this count was previously
+        // buried on disk, which is how three lost recordings went unnoticed
+        // until they broke an unrelated test.
+        var failed = CountFailed();
+        if (failed > 0)
+        {
+            StatCards.Items.Add(CardFactory.StatCard("Failed", $"{failed:N0}", "DangerBrush"));
+        }
+
+        RetryFailedButton.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RetryFailedButton.Content = $"Retry {failed} failed";
     }
 
     /// <summary>
@@ -245,6 +259,61 @@ public sealed partial class DashboardPage : Page
     /// cannot disagree with what the user sees in Explorer.
     /// </remarks>
     private static int CountPending() => AppSettings.Load().Folders.PendingUsage().Count;
+
+    /// <summary>
+    /// Recordings in quarantine. A folder count for the same reason as
+    /// Pending: it cannot disagree with what the user sees in Explorer.
+    /// </summary>
+    private static int CountFailed()
+    {
+        var failed = AppSettings.Load().Folders.Failed;
+        if (!Directory.Exists(failed)) return 0;
+
+        return Directory.EnumerateFiles(failed)
+            .Count(f => Core.Recordings.RecordingFolders.IsAudioFile(f));
+    }
+
+    /// <summary>
+    /// The deliberate "try it anyway": everything in Failed goes back to Live
+    /// and the quarantine's memory is wiped, so each file is judged fresh.
+    /// </summary>
+    /// <remarks>
+    /// The automatic sweep cannot do this -- it skips files whose bytes are
+    /// known bad, or every start would re-attempt the same corrupt file
+    /// forever. A human pressing a button is the right authority for
+    /// overriding that. If monitoring is running, the watcher's sweep picks
+    /// the files up within about fifteen seconds; if not, they sit in Live and
+    /// count as pending until it starts.
+    /// </remarks>
+    private async void OnRetryFailedClick(object sender, RoutedEventArgs e)
+    {
+        RetryFailedButton.IsEnabled = false;
+
+        try
+        {
+            var moved = await Task.Run(() =>
+            {
+                var count = Core.Recordings.RecoverySweep.RetryAllFailed(AppSettings.Load().Folders);
+                App.Repository.ClearAllFailures();
+                return count;
+            });
+
+            SetStatus(
+                MonitoringService.Instance.IsRunning
+                    ? $"Returned {moved} recording(s) for retry; the watcher will pick them up shortly."
+                    : $"Returned {moved} recording(s) to Live; start monitoring to process them.",
+                "TextMutedBrush");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not retry: {ex.Message}", "AlertHighBrush");
+        }
+        finally
+        {
+            RetryFailedButton.IsEnabled = true;
+            Refresh();
+        }
+    }
 
     private void OnProblem(string message) => SetStatus(message, "AlertHighBrush");
 

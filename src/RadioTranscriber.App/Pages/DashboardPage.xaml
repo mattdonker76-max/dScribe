@@ -40,6 +40,17 @@
                         <Button Content="Refresh"
                                 Style="{StaticResource SubtleButtonStyle}"
                                 Click="OnRefreshClick" />
+
+                        <!-- The deliberate "try it anyway". The recovery sweep
+                             retries transient failures on its own but skips
+                             files whose bytes are known bad; this overrides
+                             that memory for everything in Failed. Hidden when
+                             the folder is empty, since a retry button with
+                             nothing to retry is noise. -->
+                        <Button x:Name="RetryFailedButton"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Visibility="Collapsed"
+                                Click="OnRetryFailedClick" />
                     </StackPanel>
 
                     <TextBlock x:Name="WatchFolderText"

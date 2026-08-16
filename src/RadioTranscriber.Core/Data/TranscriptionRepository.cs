@@ -231,6 +231,12 @@ public sealed class TranscriptionRepository(Database database)
     }
 
     /// <summary>
+    /// Forgets every failure, for the manual retry-everything action. Each
+    /// file gets judged fresh; anything that fails again is re-recorded.
+    /// </summary>
+    public void ClearAllFailures() => database.Execute("DELETE FROM failures;");
+
+    /// <summary>
     /// Filenames whose bytes are known to be bad, for the sweep to skip.
     /// </summary>
     public IReadOnlySet<string> GetPermanentlyQuarantined()
