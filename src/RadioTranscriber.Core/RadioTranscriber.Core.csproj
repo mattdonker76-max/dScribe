@@ -41,14 +41,28 @@
   </ItemGroup>
 
   <!--
-    Strip non-Windows native libraries.
+    Strip native libraries that can never run in this package.
 
-    Whisper.net's runtime packages add their native binaries as None items with
-    a TargetPath. The Windows group is guarded by a TargetFramework condition,
-    but the Linux group is not, so every build carries
-    libggml-vulkan-whisper.so and friends: 56 MB of shared objects that can
-    never execute on Windows. In a signed MSIX that is also 56 MB to hash and
-    verify on every install.
+    Whisper.net's runtime packages add native binaries as None items with a
+    TargetPath, for every platform they support. Left alone, a Windows x64
+    build carries Linux .so files, macOS .dylib files and a Metal shader, plus
+    Windows binaries for arm64 and x86. None of it can execute here, and in a
+    signed MSIX every byte is also hashed and verified on install.
+
+    Matching is by folder name AND by file extension, deliberately. The first
+    version of this target matched the folder /osx-, which was the RID spelling
+    at the time; Whisper.net later shipped its macOS files under /macos- and
+    five megabytes of .dylib quietly returned to the package. An extension can
+    not be renamed the way a folder can, so .so, .dylib and .metal are matched
+    directly and a future folder rename cannot reintroduce them.
+
+    Wrong-architecture Windows binaries are stripped only when the build knows
+    its own architecture. Core builds RID-less even under a dotnet publish with
+    a RID (measured: the RID does not flow to referenced libraries), so the
+    Platform property is used as the fallback; the repository builds always
+    pass Platform=x64. A build that has neither keeps all Windows flavours,
+    which is the safe direction: shipping an unneeded win-x86 folder costs
+    megabytes, stripping a needed one costs the app starting.
 
     This belongs here rather than in the app project: the Whisper packages are
     referenced by Core, so the items exist in Core and merely flow onward. An
@@ -58,18 +72,39 @@
     (XML comments cannot contain a double hyphen, hence the prose style here.)
   -->
   <Target Name="StripNonWindowsNativeLibraries" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_KeepWinRid>$(RuntimeIdentifier)</_KeepWinRid>
+      <_KeepWinRid Condition="'$(_KeepWinRid)' == '' and '$(Platform)' == 'x64'">win-x64</_KeepWinRid>
+      <_KeepWinRid Condition="'$(_KeepWinRid)' == '' and '$(Platform)' == 'x86'">win-x86</_KeepWinRid>
+      <_KeepWinRid Condition="'$(_KeepWinRid)' == '' and '$(Platform)' == 'ARM64'">win-arm64</_KeepWinRid>
+    </PropertyGroup>
+
     <ItemGroup>
       <_NonWindowsNative
         Include="@(None)"
         Condition="$([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/linux-'))
                 or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/osx-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/macos-'))
                 or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/android-'))
-                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/ios-'))" />
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/ios-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/maccatalyst-'))
+                or $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/tvos-'))
+                or $([System.String]::Copy('%(None.Identity)').EndsWith('.so'))
+                or $([System.String]::Copy('%(None.Identity)').EndsWith('.dylib'))
+                or $([System.String]::Copy('%(None.Identity)').EndsWith('.metal'))" />
+
+      <_WrongArchWindowsNative
+        Include="@(None)"
+        Condition="'$(_KeepWinRid)' != ''
+               and $([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/win-'))
+               and !$([System.String]::Copy('%(None.Identity)').Replace('\','/').Contains('/$(_KeepWinRid)'))" />
 
       <None Remove="@(_NonWindowsNative)" />
+      <None Remove="@(_WrongArchWindowsNative)" />
     </ItemGroup>
 
-    <Message Importance="high" Text="Core: excluded @(_NonWindowsNative->Count()) non-Windows native libraries." />
+    <Message Importance="high"
+             Text="Core: excluded @(_NonWindowsNative->Count()) non-Windows and @(_WrongArchWindowsNative->Count()) wrong-architecture native libraries (keeping '$(_KeepWinRid)')." />
   </Target>
 
 </Project>
