@@ -38,6 +38,19 @@ public sealed record ProcessedRecording(
 
     /// <summary>True when the transcript held no usable speech.</summary>
     public bool IsEmpty => string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>
+    /// True when the engine did not do its job -- a thrown exception, or the
+    /// watchdog firing with nothing to show for it -- as opposed to a
+    /// transmission that genuinely held no speech.
+    /// </summary>
+    /// <remarks>
+    /// Before this existed, both cases rendered as identical "(no speech
+    /// detected)" cards, which is how a stuck transcription engine produced a
+    /// day of silently empty transcripts before anyone noticed. See
+    /// SESSION-NOTES 2026-08-19/20.
+    /// </remarks>
+    public bool Errored { get; init; }
 }
 
 /// <param name="folders">When supplied, audio is moved out of Live once
@@ -75,11 +88,63 @@ public sealed class ProcessingPipeline(
         set => _alertRules = value;
     }
 
+    private volatile TranscriptionEngine _engine = engine;
+
+    /// <summary>
+    /// The transcription engine in use. Replaceable for the same reason as
+    /// <see cref="AlertRules"/> -- so a call in flight and a call just about
+    /// to start never straddle two different objects -- but for a much less
+    /// routine reason: see <see cref="EngineUnhealthy"/>.
+    /// </summary>
+    public TranscriptionEngine Engine
+    {
+        get => _engine;
+        set => _engine = value;
+    }
+
     /// <summary>Raised for every recording processed, in order.</summary>
     public event Action<ProcessedRecording>? Processed;
 
     /// <summary>Raised when a recording could not be processed at all.</summary>
     public event Action<DiscoveredRecording, Exception>? Failed;
+
+    /// <summary>
+    /// Raised when there is reason to believe the shared engine itself, not
+    /// just the file it was just given, may be compromised.
+    /// </summary>
+    /// <remarks>
+    /// Investigated 2026-08-19/20: an SEHException from whisper.cpp's native
+    /// Vulkan library, thrown from inside a transcription call, left every
+    /// later clip -- regardless of length or talkgroup -- hitting the full
+    /// watchdog timeout and producing nothing, silently, for over a day. The
+    /// only thing that ever cleared it was stopping and restarting
+    /// monitoring, which happens to be the one place that rebuilds the
+    /// engine from scratch.
+    ///
+    /// Two things raise this, deliberately not just one: an exception thrown
+    /// from inside the transcription call itself (never from decoding --
+    /// that never touches the engine, and a bad file is just a bad file), or
+    /// two consecutive watchdog timeouts. A single timeout is not evidence by
+    /// itself -- TranscriptionEngine's own remarks describe noisy clips
+    /// occasionally sending Whisper into a repetition loop, a known, benign,
+    /// one-off cost. Several in a row across clips of different lengths is
+    /// not that; it is the exact fingerprint measured on 2026-08-19, where 58
+    /// consecutive clips from 0.4 to over 4 seconds each separately ran the
+    /// full 30-second floor and returned nothing.
+    /// </remarks>
+    public event Action? EngineUnhealthy;
+
+    /// <summary>
+    /// How many watchdog timeouts in a row justify rebuilding the engine.
+    /// </summary>
+    private const int RoughStreakThreshold = 2;
+
+    /// <summary>
+    /// Consecutive rough results seen. Touched only by the serial consumer
+    /// loop -- see the note on <see cref="_retryAttempts"/> -- so it needs no
+    /// locking, and resets to zero the moment a clean result arrives.
+    /// </summary>
+    private int _consecutiveRough;
 
     /// <summary>
     /// How many re-deliveries a transiently failing file gets before it is
@@ -175,9 +240,29 @@ public sealed class ProcessingPipeline(
                 //
                 // Moving it out of Live matters as much as reporting it: left
                 // in place and forgotten, the sweep would re-deliver it
-                // forever.
+                // forever. Nothing here retries the file automatically -- see
+                // 2026-08-19/20 -- it stays in Failed for a human to look at,
+                // and nothing feeds it back to the engine on its own.
                 _retryAttempts.Remove(recording.Path);
-                folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder);
+                var finalPath = folders?.MoveOut(recording.Path, succeeded: false, useFailedFolder)
+                                ?? recording.Path;
+
+                // Still a card, not just a line in a log nobody reads. The
+                // call happened; the log of what came over the air should say
+                // so, the same as it would for a clean transcription, just
+                // marked so it is never mistaken for genuine silence.
+                Processed?.Invoke(new ProcessedRecording(
+                    Recording: recording,
+                    Text: "",
+                    Alerts: [],
+                    AudioDuration: TimeSpan.Zero,
+                    ProcessingTime: TimeSpan.Zero,
+                    Rough: false,
+                    AudioPath: finalPath)
+                {
+                    Errored = true,
+                });
+
                 Failed?.Invoke(recording, ex);
             }
         }
@@ -203,9 +288,40 @@ public sealed class ProcessingPipeline(
         if (wanted)
         {
             var prepared = AudioPipeline.EnsureMinimumLength(AudioPipeline.Preprocess(decoded.Samples));
-            var transcription = await engine.TranscribeAsync(prepared, decoded.DecodedDuration, ct);
+
+            TranscriptionEngine.TranscriptionResult transcription;
+            try
+            {
+                transcription = await _engine.TranscribeAsync(prepared, decoded.DecodedDuration, ct);
+            }
+            catch (Exception) when (ct.IsCancellationRequested is false)
+            {
+                // Anything that escapes the engine itself, as opposed to a
+                // bad recording file, is reason enough on its own to distrust
+                // whatever native state it left behind -- see the remarks on
+                // EngineUnhealthy. The file's own fate is still decided by
+                // the caller in RunAsync; this only flags the engine.
+                EngineUnhealthy?.Invoke();
+                _consecutiveRough = 0;
+                throw;
+            }
+
             text = transcription.Text;
             rough = transcription.Rough;
+
+            if (rough)
+            {
+                _consecutiveRough++;
+                if (_consecutiveRough >= RoughStreakThreshold)
+                {
+                    _consecutiveRough = 0;
+                    EngineUnhealthy?.Invoke();
+                }
+            }
+            else
+            {
+                _consecutiveRough = 0;
+            }
         }
 
         clock.Stop();
@@ -222,6 +338,12 @@ public sealed class ProcessingPipeline(
         var finalPath = folders?.MoveOut(recording.Path, succeeded: true, useFailedFolder)
                         ?? recording.Path;
 
+        // The watchdog firing and producing nothing at all is functionally
+        // the same failure as a thrown exception -- the engine did not do
+        // its job -- and needs the same "Error transcribing" treatment
+        // rather than looking like a transmission that was genuinely silent.
+        var errored = rough && string.IsNullOrWhiteSpace(text);
+
         return new ProcessedRecording(
             Recording: recording,
             Text: text,
@@ -229,6 +351,9 @@ public sealed class ProcessingPipeline(
             AudioDuration: decoded.DecodedDuration,
             ProcessingTime: clock.Elapsed,
             Rough: rough,
-            AudioPath: finalPath);
+            AudioPath: finalPath)
+        {
+            Errored = errored,
+        };
     }
 }

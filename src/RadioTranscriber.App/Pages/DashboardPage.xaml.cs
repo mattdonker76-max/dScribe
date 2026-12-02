@@ -244,9 +244,6 @@ public sealed partial class DashboardPage : Page
         {
             StatCards.Items.Add(CardFactory.StatCard("Failed", $"{failed:N0}", "DangerBrush"));
         }
-
-        RetryFailedButton.Visibility = failed > 0 ? Visibility.Visible : Visibility.Collapsed;
-        RetryFailedButton.Content = $"Retry {failed} failed";
     }
 
     /// <summary>
@@ -271,48 +268,6 @@ public sealed partial class DashboardPage : Page
 
         return Directory.EnumerateFiles(failed)
             .Count(f => Core.Recordings.RecordingFolders.IsAudioFile(f));
-    }
-
-    /// <summary>
-    /// The deliberate "try it anyway": everything in Failed goes back to Live
-    /// and the quarantine's memory is wiped, so each file is judged fresh.
-    /// </summary>
-    /// <remarks>
-    /// The automatic sweep cannot do this -- it skips files whose bytes are
-    /// known bad, or every start would re-attempt the same corrupt file
-    /// forever. A human pressing a button is the right authority for
-    /// overriding that. If monitoring is running, the watcher's sweep picks
-    /// the files up within about fifteen seconds; if not, they sit in Live and
-    /// count as pending until it starts.
-    /// </remarks>
-    private async void OnRetryFailedClick(object sender, RoutedEventArgs e)
-    {
-        RetryFailedButton.IsEnabled = false;
-
-        try
-        {
-            var moved = await Task.Run(() =>
-            {
-                var count = Core.Recordings.RecoverySweep.RetryAllFailed(AppSettings.Load().Folders);
-                App.Repository.ClearAllFailures();
-                return count;
-            });
-
-            SetStatus(
-                MonitoringService.Instance.IsRunning
-                    ? $"Returned {moved} recording(s) for retry; the watcher will pick them up shortly."
-                    : $"Returned {moved} recording(s) to Live; start monitoring to process them.",
-                "TextMutedBrush");
-        }
-        catch (Exception ex)
-        {
-            SetStatus($"Could not retry: {ex.Message}", "AlertHighBrush");
-        }
-        finally
-        {
-            RetryFailedButton.IsEnabled = true;
-            Refresh();
-        }
     }
 
     private void OnProblem(string message) => SetStatus(message, "AlertHighBrush");

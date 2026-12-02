@@ -12,6 +12,17 @@ Matt is experienced with the problem domain and built the Python original, but i
 - Prefer simple, conventional solutions over clever ones.
 - When something fails, explain the cause, not just the fix.
 
+## Commands
+- **Build & run the app (Debug, unpackaged):** `dotnet build src\RadioTranscriber.App\RadioTranscriber.App.csproj -p:Platform=x64`, then run `src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe`. Debug is deliberately unpackaged so it launches straight from `bin\`; packaged-only behaviour (StartupTask, package identity) only exists in the installed Release MSIX.
+- **Tests:** `dotnet test tests\RadioTranscriber.Core.Tests`. One class or test: add `--filter "FullyQualifiedName~RecentFeedTests"`. Tests that need real recordings **skip visibly** unless clips exist under `Radio-Data\` (or `RT_SAMPLE_AUDIO` points at some) — a skip is not a pass.
+- **Release build + MSIX:** `dotnet publish src\RadioTranscriber.App\RadioTranscriber.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:GenerateAppxPackageOnBuild=true` — output under `bin\x64\Release\...\win-x64\`, package under `AppPackages\`. `tools\build-signed-package.ps1` does the same and test-signs it (run `tools\make-test-cert.ps1` once first). After **every** Release build, run `tools\ui-tests\dpi-check.ps1` — DPI awareness can be lost silently (a stale `obj\x64` after a manifest override will do it) and the symptom is dead mouse input on scaled monitors only.
+- **UI verification:** scripts in `tools\ui-tests\` — read its README before running or writing one; they steal focus and the README's trap list is long and hard-won. They default to the Debug exe; pass `-Exe` to test Release.
+- **Engine diagnostics / benchmarks:** `RadioTranscriber.EngineProto` is a CLI (`--check-system`, `--backend cpu|vulkan`); `tools\run-benchmark.ps1` runs the full model×backend matrix (one process per combination — whisper.cpp holds its native backend for the life of the process).
+- **Whisper models:** `tools\get-models.ps1` (~4.9 GB, not in git; this repo uses `models\` at the root, not the app default).
+
+## Project layout
+Four projects in `RadioTranscriber.sln`: **Core** (all engine, pipeline, and data logic — no UI types), **App** (WinUI 3 interface only; references Core), **EngineProto** (standalone benchmark/diagnostic CLI), and the test project (covers Core only). If logic can live in Core, it should — that is what makes it testable by `dotnet test`.
+
 ## Licence — UNDECIDED, do not add a LICENSE file
 Apache-2.0 is intended, chosen over MIT for the explicit patent grant and over GPL because GPL triggers legal review at exactly the organisations dScribe exists to reach. **Blocked on a lawyer's review of the exported digests**, which carry names, addresses and incident details off public-safety radio; the repository stays private until that's answered. Do not publish, do not write licence headers, do not commit a LICENSE file.
 

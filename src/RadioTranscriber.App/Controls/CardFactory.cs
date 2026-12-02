@@ -88,8 +88,10 @@ public static class CardFactory
         }
 
         // The watchdog fired: the text is partial, and saying so is more
-        // honest than presenting it as a complete transcript.
-        if (row.Rough)
+        // honest than presenting it as a complete transcript. Not shown
+        // alongside an error card -- "partial" would read as if there is
+        // some text here worth trusting, and there is not.
+        if (row.Rough && !row.Errored)
         {
             titleRow.Children.Add(new TextBlock
             {
@@ -162,13 +164,25 @@ public static class CardFactory
         outer.Children.Add(meta);
 
         // --- Transcript text, in a recessed inset ---
+        //
+        // "Error transcribing" is deliberately distinct from "(no speech
+        // detected)". The two used to look identical -- an empty transcript
+        // either way -- which is how a stuck transcription engine produced a
+        // full day of silent-looking cards before anyone noticed.
         var textBlock = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(row.Text) ? "(no speech detected)" : row.Text,
+            Text = row.Errored
+                ? "Error transcribing"
+                : string.IsNullOrWhiteSpace(row.Text) ? "(no speech detected)" : row.Text,
             Style = Style("TranscriptTextStyle"),
         };
 
-        if (string.IsNullOrWhiteSpace(row.Text))
+        if (row.Errored)
+        {
+            textBlock.Foreground = Brush("DangerBrush");
+            textBlock.FontStyle = Windows.UI.Text.FontStyle.Italic;
+        }
+        else if (string.IsNullOrWhiteSpace(row.Text))
         {
             textBlock.Foreground = Brush("TextDimBrush");
             textBlock.FontStyle = Windows.UI.Text.FontStyle.Italic;
@@ -425,11 +439,15 @@ public static class CardFactory
             var lineInset = new StackPanel();
             lineInset.Children.Add(new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(item.Text) ? "(no speech detected)" : item.Text,
+                Text = item.Errored
+                    ? "Error transcribing"
+                    : string.IsNullOrWhiteSpace(item.Text) ? "(no speech detected)" : item.Text,
                 Style = Style("TranscriptTextStyle"),
-                Foreground = string.IsNullOrWhiteSpace(item.Text)
-                    ? Brush("TextDimBrush")
-                    : Brush("TextPrimaryBrush"),
+                Foreground = item.Errored
+                    ? Brush("DangerBrush")
+                    : string.IsNullOrWhiteSpace(item.Text)
+                        ? Brush("TextDimBrush")
+                        : Brush("TextPrimaryBrush"),
             });
 
             var lineGloss = CodeGloss(item.Text);

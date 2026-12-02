@@ -29,7 +29,8 @@ public sealed record StoredTranscription(
     bool Rough,
     AlertPriority HighestPriority,
     string? AudioPath = null,
-    bool AudioExpired = false)
+    bool AudioExpired = false,
+    bool Errored = false)
 {
     /// <summary>True when the audio file is still on disk and playable.</summary>
     public bool CanPlayAudio => !AudioExpired
@@ -85,13 +86,14 @@ public sealed class TranscriptionRepository(Database database)
         using (var command = database.CreateCommand("""
             INSERT INTO transcriptions
                 (filename, recorded_at, system_name, talkgroup_id, is_patch, radio_id, mode,
-                 audio_seconds, transcribe_seconds, text, rough, audio_path, processed_at)
+                 audio_seconds, transcribe_seconds, text, rough, errored, audio_path, processed_at)
             VALUES
                 ($filename, $recordedAt, $system, $talkgroup, $isPatch, $radio, $mode,
-                 $audioSeconds, $transcribeSeconds, $text, $rough, $audioPath, $processedAt)
+                 $audioSeconds, $transcribeSeconds, $text, $rough, $errored, $audioPath, $processedAt)
             ON CONFLICT (filename) DO UPDATE SET
                 text               = excluded.text,
                 rough              = excluded.rough,
+                errored            = excluded.errored,
                 transcribe_seconds = excluded.transcribe_seconds,
                 processed_at       = excluded.processed_at
             RETURNING id;
@@ -114,6 +116,7 @@ public sealed class TranscriptionRepository(Database database)
             command.Parameters.AddWithValue("$transcribeSeconds", processed.ProcessingTime.TotalSeconds);
             command.Parameters.AddWithValue("$text", processed.Text);
             command.Parameters.AddWithValue("$rough", processed.Rough ? 1 : 0);
+            command.Parameters.AddWithValue("$errored", processed.Errored ? 1 : 0);
             // The path after any move out of Live, not where it was found.
             command.Parameters.AddWithValue("$audioPath", processed.AudioPath);
             command.Parameters.AddWithValue("$processedAt", ToDb(DateTime.Now));
@@ -159,7 +162,7 @@ public sealed class TranscriptionRepository(Database database)
 
         var sql = $"""
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
-                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough, t.errored,
                    t.audio_path, t.audio_expired,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
                     ORDER BY CASE a.priority
@@ -181,15 +184,14 @@ public sealed class TranscriptionRepository(Database database)
     }
 
     // -----------------------------------------------------------------------
-    // The quarantine's memory
+    // Failure history
     //
-    // Failures used to raise a transient status message and persist nothing,
-    // which had two costs. The next silent loss was as invisible as the last
-    // one - three quarantined recordings were only noticed when they broke an
-    // unrelated test. And once the recovery sweep existed, a permanently
-    // corrupt file would be re-attempted at every monitoring start forever,
-    // writing an identical failure each time, which is how a log stops being
-    // read.
+    // Failures used to raise a transient status message and persist nothing.
+    // The next silent loss was as invisible as the last one - three
+    // quarantined recordings were only noticed when they broke an unrelated
+    // test. This table exists so a failure has a permanent, visible record:
+    // date, time and reason. Nothing here schedules a retry any more - see
+    // RecoverySweep for why a failed file is left exactly where it landed.
     // -----------------------------------------------------------------------
 
     /// <summary>
@@ -228,27 +230,6 @@ public sealed class TranscriptionRepository(Database database)
         using var command = database.CreateCommand("DELETE FROM failures WHERE filename = $file;");
         command.Parameters.AddWithValue("$file", fileName);
         command.ExecuteNonQuery();
-    }
-
-    /// <summary>
-    /// Forgets every failure, for the manual retry-everything action. Each
-    /// file gets judged fresh; anything that fails again is re-recorded.
-    /// </summary>
-    public void ClearAllFailures() => database.Execute("DELETE FROM failures;");
-
-    /// <summary>
-    /// Filenames whose bytes are known to be bad, for the sweep to skip.
-    /// </summary>
-    public IReadOnlySet<string> GetPermanentlyQuarantined()
-    {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        using var command = database.CreateCommand("SELECT filename FROM failures WHERE permanent = 1;");
-        using var reader = command.ExecuteReader();
-
-        while (reader.Read()) names.Add(reader.GetString(0));
-
-        return names;
     }
 
     /// <param name="Permanent">The bytes are bad; retrying cannot help.</param>
@@ -330,7 +311,7 @@ public sealed class TranscriptionRepository(Database database)
     {
         const string sql = """
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
-                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough, t.errored,
                    t.audio_path, t.audio_expired,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
                     ORDER BY CASE a.priority
@@ -401,7 +382,7 @@ public sealed class TranscriptionRepository(Database database)
 
         var sql = $"""
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
-                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough, t.errored,
                    t.audio_path, t.audio_expired,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
                     ORDER BY CASE a.priority
@@ -639,7 +620,7 @@ public sealed class TranscriptionRepository(Database database)
 
         using var command = database.CreateCommand("""
             SELECT t.id, t.filename, t.recorded_at, t.system_name, t.talkgroup_id,
-                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough,
+                   g.name, g.category, t.radio_id, r.name, t.audio_seconds, t.text, t.rough, t.errored,
                    t.audio_path, t.audio_expired,
                    (SELECT priority FROM alerts a WHERE a.transcription_id = t.id
                     ORDER BY CASE a.priority
@@ -667,11 +648,12 @@ public sealed class TranscriptionRepository(Database database)
 
         while (reader.Read())
         {
-            // Column order: the audio columns were added after `rough`, so the
-            // alert-priority subquery is now last at index 14.
-            var priority = reader.IsDBNull(14)
+            // Column order: errored was added after `rough`, and the audio
+            // columns after that, so the alert-priority subquery is now last
+            // at index 15.
+            var priority = reader.IsDBNull(15)
                 ? AlertPriority.None
-                : Enum.TryParse<AlertPriority>(reader.GetString(14), out var parsed) ? parsed : AlertPriority.None;
+                : Enum.TryParse<AlertPriority>(reader.GetString(15), out var parsed) ? parsed : AlertPriority.None;
 
             results.Add(new StoredTranscription(
                 Id: reader.GetInt64(0),
@@ -687,8 +669,9 @@ public sealed class TranscriptionRepository(Database database)
                 Text: reader.GetString(10),
                 Rough: reader.GetInt32(11) != 0,
                 HighestPriority: priority,
-                AudioPath: reader.IsDBNull(12) ? null : reader.GetString(12),
-                AudioExpired: reader.GetInt32(13) != 0));
+                AudioPath: reader.IsDBNull(13) ? null : reader.GetString(13),
+                AudioExpired: reader.GetInt32(14) != 0,
+                Errored: reader.GetInt32(12) != 0));
         }
 
         return results;

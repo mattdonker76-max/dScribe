@@ -22,7 +22,7 @@ public sealed class Database : IDisposable
     /// decide what to apply, so an existing user's database is upgraded in
     /// place rather than recreated -- their history is the valuable part.
     /// </summary>
-    private const int CurrentSchemaVersion = 4;
+    private const int CurrentSchemaVersion = 5;
 
     private readonly SqliteConnection _connection;
 
@@ -127,14 +127,24 @@ public sealed class Database : IDisposable
 
         if (version < 4)
         {
-            // The quarantine's memory. Without it every monitoring start
-            // re-attempted permanently corrupt files forever, writing an
-            // identical failure each time -- which is how a log stops being
-            // read. "permanent" means the bytes themselves are bad; the
-            // recovery sweep skips those, and only a deliberate manual retry
-            // clears the flag.
+            // A permanent record of failures, added when quarantine still
+            // auto-retried and a corrupt file could otherwise be re-attempted
+            // forever, writing an identical failure every start. Retrying is
+            // gone now (see RecoverySweep), but the table remains as the
+            // failure history: "permanent" still records whether the bytes
+            // themselves were bad.
             Execute(FailuresTableSql);
             version = 4;
+        }
+
+        if (version < 5)
+        {
+            // Distinguishes a call that genuinely had no speech from one the
+            // engine never got a chance to transcribe. Before this, both
+            // looked identical as an empty transcript, which is how a stuck
+            // engine went unnoticed for a full day of live traffic.
+            Execute("ALTER TABLE transcriptions ADD COLUMN errored INTEGER NOT NULL DEFAULT 0;");
+            version = 5;
         }
 
         Execute("DELETE FROM schema_info;");
@@ -189,6 +199,11 @@ public sealed class Database : IDisposable
 
                 -- The watchdog fired; treat the text as partial.
                 rough              INTEGER NOT NULL DEFAULT 0,
+
+                -- The engine never produced usable text: an exception, or a
+                -- watchdog timeout with nothing to show for it. Distinct from
+                -- ordinary silence, which is an empty text with errored = 0.
+                errored            INTEGER NOT NULL DEFAULT 0,
 
                 -- Null once audio retention has deleted the file. Kept
                 -- separate from audio_expired so we can tell "never had a

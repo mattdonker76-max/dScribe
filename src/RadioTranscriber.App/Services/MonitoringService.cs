@@ -40,10 +40,20 @@ public sealed class MonitoringService
     private readonly HttpClient _http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private TranscriptionEngine? _engine;
+    private string? _modelPath;
     private RecordingWatcher? _watcher;
     private CancellationTokenSource? _cancellation;
     private Task? _pumpTask;
     private ProcessingPipeline? _pipeline;
+
+    /// <summary>
+    /// Guards against overlapping recycles. The pipeline can raise
+    /// <c>EngineUnhealthy</c> more than once in quick succession -- an
+    /// exception on one clip and a rough streak completing on the next --
+    /// and building a second replacement engine while the first is still
+    /// loading would waste GPU memory for no benefit.
+    /// </summary>
+    private volatile bool _recycling;
 
     private MonitoringService() { }
 
@@ -181,6 +191,7 @@ public sealed class MonitoringService
             // Loading the model blocks for several seconds; keeping it off the
             // UI thread is what stops the window greying out.
             _engine = await Task.Run(() => new TranscriptionEngine(modelPath, Environment.ProcessorCount));
+            _modelPath = modelPath;
             LoadedModel = Path.GetFileNameWithoutExtension(modelPath);
         }
         catch (Exception ex)
@@ -192,22 +203,22 @@ public sealed class MonitoringService
             return;
         }
 
-        // Give quarantined and orphaned recordings their way back in before the
-        // watcher starts: the sweep moves them into Live, and the watcher's
-        // first pass delivers them through the normal pipeline. Off the UI
-        // thread because it lists folders and may move files.
+        // Give orphaned recordings their way back in before the watcher
+        // starts: the sweep moves them into Live, and the watcher's first
+        // pass delivers them through the normal pipeline. Off the UI thread
+        // because it lists folders and may move files.
+        //
+        // Failed recordings are not part of this any more. See RecoverySweep
+        // for why.
         try
         {
             var recovered = await Task.Run(() =>
-                RecoverySweep.Run(folders,
-                    App.Repository.GetFilenames(),
-                    App.Repository.GetPermanentlyQuarantined()));
+                RecoverySweep.Run(folders, App.Repository.GetFilenames()));
 
-            if (recovered.RetriedFromFailed > 0 || recovered.RecoveredFromTranscribed > 0)
+            if (recovered.RecoveredFromTranscribed > 0)
             {
                 dispatcher.TryEnqueue(() => Problem?.Invoke(
-                    $"Retrying {recovered.RetriedFromFailed} failed and recovering "
-                  + $"{recovered.RecoveredFromTranscribed} unrecorded recording(s) from earlier sessions."));
+                    $"Recovering {recovered.RecoveredFromTranscribed} unrecorded recording(s) from earlier sessions."));
             }
         }
         catch (Exception ex)
@@ -242,6 +253,8 @@ public sealed class MonitoringService
         // Kept so the settings page can push edited keywords in without the
         // user having to stop and start monitoring.
         _pipeline = pipeline;
+
+        pipeline.EngineUnhealthy += () => OnEngineUnhealthy(dispatcher);
 
         _cancellation = new CancellationTokenSource();
         _watcher = new RecordingWatcher(folders.Live, new RecordingWatcherOptions
@@ -300,10 +313,11 @@ public sealed class MonitoringService
             // recordings this app has ever lost were only noticed because they
             // broke an unrelated test; a failure with no record is invisible.
             //
-            // "Permanent" means the bytes themselves are bad -- the translated
-            // no-MPEG-frames error -- so the recovery sweep stops re-attempting
-            // the same corrupt file at every start. Everything else stays
-            // eligible for the next sweep.
+            // "Permanent" still records whether the bytes themselves were bad
+            // -- the translated no-MPEG-frames error -- as part of the failure
+            // history. It no longer changes what happens to the file: nothing
+            // retries recordings in Failed any more, permanent or not. See
+            // RecoverySweep for why.
             try
             {
                 App.Repository.RecordFailure(
@@ -438,6 +452,7 @@ public sealed class MonitoringService
         if (_engine is not null) await _engine.DisposeAsync();
 
         _engine = null;
+        _modelPath = null;
         _watcher = null;
         _pumpTask = null;
         _pipeline = null;
@@ -447,6 +462,64 @@ public sealed class MonitoringService
         LoadedModel = null;
         SetPhase(MonitoringPhase.Idle);
         StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Rebuilds the transcription engine in the background and swaps it into
+    /// the running pipeline, in response to <see cref="ProcessingPipeline.EngineUnhealthy"/>.
+    /// </summary>
+    /// <remarks>
+    /// August 2026: a shared engine got stuck after a native fault and sat
+    /// broken for a full day of live traffic, because nothing noticed and
+    /// nothing rebuilt it -- the app just kept feeding it clips that came back
+    /// as "(no speech detected)". The pipeline now tells us when that has
+    /// probably happened (an exception mid-transcription, or two watchdog
+    /// timeouts in a row); this is the other half, the part that actually
+    /// does something about it.
+    ///
+    /// Runs on a background thread and swaps the reference in once the new
+    /// engine is ready, the same way <see cref="ReloadAlertRulesAsync"/> swaps
+    /// alert rules into a running session. The old engine is disposed
+    /// afterwards rather than before, so a clip already in flight on it keeps
+    /// running to completion instead of being torn out from under itself --
+    /// <see cref="TranscriptionEngine.DisposeAsync"/> already waits for that.
+    /// </remarks>
+    private void OnEngineUnhealthy(DispatcherQueue dispatcher)
+    {
+        if (_recycling) return;
+        if (_modelPath is null || _pipeline is null) return;
+
+        _recycling = true;
+
+        Task.Run(async () =>
+        {
+            try
+            {
+                var fresh = await Task.Run(() => new TranscriptionEngine(_modelPath, Environment.ProcessorCount));
+                var stale = _engine;
+
+                _engine = fresh;
+                if (_pipeline is not null) _pipeline.Engine = fresh;
+
+                if (stale is not null) await stale.DisposeAsync();
+
+                dispatcher.TryEnqueue(() => Problem?.Invoke(
+                    "Transcription engine reloaded automatically after repeated failures."));
+            }
+            catch (Exception ex)
+            {
+                // Monitoring keeps running on the old engine rather than
+                // stopping outright -- a wedged engine that is still up is
+                // better than no engine at all, and the next failure tries
+                // the recycle again.
+                dispatcher.TryEnqueue(() => Problem?.Invoke(
+                    $"Could not reload the transcription engine: {ex.Message}"));
+            }
+            finally
+            {
+                _recycling = false;
+            }
+        });
     }
 
     /// <summary>

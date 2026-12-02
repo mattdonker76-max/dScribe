@@ -113,6 +113,18 @@ public sealed partial class TranscribeFilesPage : Page
             {
                 token.ThrowIfCancellationRequested();
 
+                // Only when borrowing the live engine: monitoring can recycle
+                // it out from under a long batch (see MonitoringService's
+                // engine-recycle handling), and the swap must be picked up
+                // before the next file or this pipeline keeps calling into
+                // an engine that has since been disposed. A file already in
+                // flight is unaffected -- disposal waits for it to finish.
+                if (borrowed is not null)
+                {
+                    var live = MonitoringService.Instance.Engine;
+                    if (live is not null) pipeline.Engine = live;
+                }
+
                 var name = Path.GetFileName(paths[i]);
                 StatusText.Text = paths.Count == 1
                     ? $"Transcribing {name}..."
