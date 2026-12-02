@@ -2,6 +2,8 @@
 
 **A Windows 11 desktop app that turns recorded radio traffic into searchable text, on the user's own GPU.**
 
+![dScribe dashboard showing call counts, monitoring controls and a feed of recently transcribed radio traffic](docs/screenshot.png)
+
 dScribe watches the folder where SDR software (such as SDRTrunk) saves analog and P25 radio recordings. It transcribes each new call with OpenAI's Whisper speech model running locally, labels it with the talkgroup's name, raises alerts on keywords, and builds search, statistics and daily digest reports from the results. Nothing is sent to the cloud.
 
 It is a ground-up C# / .NET rewrite of a working Python tool I built earlier, published by Donker Cyber Works.
