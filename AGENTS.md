@@ -23,8 +23,8 @@ Matt is experienced with the problem domain and built the Python original, but i
 ## Project layout
 Four projects in `RadioTranscriber.sln`: **Core** (all engine, pipeline, and data logic — no UI types), **App** (WinUI 3 interface only; references Core), **EngineProto** (standalone benchmark/diagnostic CLI), and the test project (covers Core only). If logic can live in Core, it should — that is what makes it testable by `dotnet test`.
 
-## Licence — UNDECIDED, do not add a LICENSE file
-Apache-2.0 is intended, chosen over MIT for the explicit patent grant and over GPL because GPL triggers legal review at exactly the organisations dScribe exists to reach. **Blocked on a lawyer's review of the exported digests**, which carry names, addresses and incident details off public-safety radio; the repository stays private until that's answered. Do not publish, do not write licence headers, do not commit a LICENSE file.
+## Licence — not yet chosen; the repository is PUBLIC
+The GitHub repository was made public on 2026-12-02 (Matt's decision, so it can be linked from a resume). It no longer waits on a lawyer. Apache-2.0 is still the intended licence, chosen over MIT for the explicit patent grant and over GPL because GPL triggers legal review at exactly the organisations dScribe exists to reach. Until Matt picks one, there is no LICENSE file, so the code is all rights reserved. Because the repo is public, never commit real recordings, transcripts, digests, databases or anything else carrying names, addresses or incident details from public-safety radio, and never commit secrets.
 
 ## Agreed architecture (decided — do not relitigate without asking Matt)
 - **UI:** WinUI 3 (Windows App SDK), **.NET 9**, x64. Dark only, DCW palette (`Themes/Palette.xaml` — every colour the product shows anywhere lives there, including the HTML reports' light scheme). System font, deliberately: the brand faces (Tektur/Outfit) were tried in the UI and reverted for legibility; they live in `brand/fonts/` and appear only in the exported HTML reports, embedded as subset WOFF2.
@@ -64,6 +64,6 @@ Phases 1–4 of the original roadmap (engine, watcher, data layer, WinUI UI) are
 - Whisper models are not in git: `tools\get-models.ps1` (~4.9 GB). Matt's live data is under `Radio-Data\` (gitignored) and settings point at repo-local folders, not the defaults.
 
 ## Working style
-- Small, verifiable steps. Build and run frequently; commit after each working milestone; push to both remotes (`origin` = private GitHub, `onedrive` = bare repo backup).
+- Small, verifiable steps. Build and run frequently; commit after each working milestone; push to both remotes (`origin` = public GitHub, `onedrive` = bare repo backup).
 - A UI test that cannot fail on demand is not evidence. Prove fixes by A/B.
 - End each session by updating `SESSION-NOTES.md` — the next session starts by reading it.
