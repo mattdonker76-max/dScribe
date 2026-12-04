@@ -1,5 +1,7 @@
 # dScribe
 
+[![tests](https://github.com/mattdonker76-max/dScribe/actions/workflows/tests.yml/badge.svg)](https://github.com/mattdonker76-max/dScribe/actions/workflows/tests.yml) [![licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+
 **A Windows 11 desktop app that turns recorded radio traffic into searchable text, on the user's own GPU.**
 
 ![dScribe dashboard showing call counts, monitoring controls and a feed of recently transcribed radio traffic](docs/screenshot.png)
@@ -76,4 +78,4 @@ Real recordings are public-safety radio traffic and are never committed. The tes
 
 ## Licence
 
-No licence has been chosen yet (Apache-2.0 is intended), so the code is currently all rights reserved. You're welcome to read it. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the components it uses.
+[Apache License 2.0](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the components it uses.
