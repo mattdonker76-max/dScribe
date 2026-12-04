@@ -1,5 +1,17 @@
 # Session Notes
 
+## 2026-12-04 - Renamed to dScribe: folder, GitHub repo, commit email
+
+- GitHub repo `transcriber-cs` is now **mattdonker76-max/dScribe** (public; old URLs redirect).
+- Local folder `C:\_RadiotoWeb\transcriber-cs` is now **`C:\_RadiotoWeb\dScribe`**. Code, namespaces,
+  the exe and `%LOCALAPPDATA%\RadioTranscriber` keep the RadioTranscriber name.
+- Moved with it: `settings.json` (`recordingsRoot`, `modelFolder`) and the 247 `transcriptions.audio_path`
+  rows in `transcriptions.db` now point at the new folder. Pre-change copies sit next to each file as
+  `*.before-rename.bak`.
+- Every commit was rewritten from the personal Gmail to **info@donkercw.com** (repo-local `user.email`
+  set; dates and content unchanged) and force-pushed to origin and the OneDrive remote. The old history
+  is in `OneDrive\RadioTranscriber-backups\dScribe-before-email-change-2026-12-04.bundle`.
+- Older entries below mention `transcriber-cs`; they describe the setup at the time.
 ## 2026-08-16 - The pickers were never miswired; elevation breaks them
 
 Matt's live test hit "Browse... does nothing" with COMException 0x80004005 in

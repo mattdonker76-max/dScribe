@@ -43,7 +43,7 @@ Add-Type -TypeDefinition $src
 Get-Process -Name "RadioTranscriber.App" -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 2
 
-$p = Start-Process -FilePath "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe" -PassThru
+$p = Start-Process -FilePath "C:\_RadiotoWeb\dScribe\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe" -PassThru
 Start-Sleep -Seconds 8
 
 foreach ($w in [Wins]::For([uint32]$p.Id)) { Write-Host "  $w" }

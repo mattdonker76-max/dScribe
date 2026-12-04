@@ -5,7 +5,7 @@
 # translated behind its back -- which is where wheel input goes missing.
 
 param(
-    [string]$Exe = "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Release\net9.0-windows10.0.19041.0\win-x64\RadioTranscriber.App.exe"
+    [string]$Exe = "C:\_RadiotoWeb\dScribe\src\RadioTranscriber.App\bin\x64\Release\net9.0-windows10.0.19041.0\win-x64\RadioTranscriber.App.exe"
 )
 
 Add-Type -TypeDefinition @"

@@ -17,10 +17,10 @@ Facts as at 2026-08-15, commit `2bc3ce3`. No plans, no history.
 | `crash.log` | `App/App.xaml.cs:88` |
 
 **Models** — default `%LOCALAPPDATA%\RadioTranscriber\Models` (`Core/Models/ModelManager.cs:64`) — **does not exist**.
-In use: `C:\_RadiotoWeb\transcriber-cs\models`, 5 files, 6.3 GB. `models.json` is not present there, so `ModelCatalog.BuiltIn` is in force.
+In use: `C:\_RadiotoWeb\dScribe\models`, 5 files, 6.3 GB. `models.json` is not present there, so `ModelCatalog.BuiltIn` is in force.
 
 **Recordings** — default `Documents\dScribe` (`Core/Recordings/RecordingFolders.cs:64`) — **does not exist**.
-In use: `C:\_RadiotoWeb\transcriber-cs\Radio-Data`, subfolders `Live`, `Transcribed`, `Failed`, `Daily Digest` (`RecordingFolders.cs:29-32`).
+In use: `C:\_RadiotoWeb\dScribe\Radio-Data`, subfolders `Live`, `Transcribed`, `Failed`, `Daily Digest` (`RecordingFolders.cs:29-32`).
 
 **Name split.** Everything under app data, the registry value `RadioTranscriber` (`StartupRegistration.cs:30`), the startup `TaskId`, the MSIX `Identity Name` and the assembly names all say **RadioTranscriber**. Only the recordings default root says **dScribe**.
 

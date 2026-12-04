@@ -11,7 +11,7 @@
 # that is the file the app reads.
 
 param(
-    [string]$Exe = "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe"
+    [string]$Exe = "C:\_RadiotoWeb\dScribe\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe"
 )
 
 $settingsPath = Join-Path $env:LOCALAPPDATA "RadioTranscriber\settings.json"

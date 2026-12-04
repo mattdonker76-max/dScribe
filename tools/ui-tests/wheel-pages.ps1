@@ -8,7 +8,7 @@
 # matters on Settings, where the buttons delete things.
 
 param(
-    [string]$Exe = "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe",
+    [string]$Exe = "C:\_RadiotoWeb\dScribe\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe",
 
     # Which display to test on. The numbering is EnumDisplayMonitors order,
     # which is not the numbering Windows Settings shows -- the script prints

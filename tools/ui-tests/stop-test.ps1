@@ -8,7 +8,7 @@
 # Clicks only Start and Stop on the Dashboard. Nothing destructive.
 
 param(
-    [string]$Exe = "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe"
+    [string]$Exe = "C:\_RadiotoWeb\dScribe\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe"
 )
 
 Add-Type -AssemblyName UIAutomationClient
@@ -17,7 +17,7 @@ Add-Type -AssemblyName UIAutomationTypes
 $AE = [System.Windows.Automation.AutomationElement]
 $TS = [System.Windows.Automation.TreeScope]
 
-$live = "C:\_RadiotoWeb\transcriber-cs\Radio-Data\Live"
+$live = "C:\_RadiotoWeb\dScribe\Radio-Data\Live"
 $crashLog = "$env:LOCALAPPDATA\RadioTranscriber\crash.log"
 
 $crashBefore = if (Test-Path $crashLog) { (Get-Item $crashLog).Length } else { 0 }

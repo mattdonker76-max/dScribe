@@ -20,7 +20,7 @@
 # writer from outside is not worth the race.
 
 param(
-    [string]$Exe = "C:\_RadiotoWeb\transcriber-cs\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe"
+    [string]$Exe = "C:\_RadiotoWeb\dScribe\src\RadioTranscriber.App\bin\x64\Debug\net9.0-windows10.0.19041.0\RadioTranscriber.App.exe"
 )
 
 Add-Type -AssemblyName UIAutomationClient
@@ -31,7 +31,7 @@ $TS = [System.Windows.Automation.TreeScope]
 $appData  = Join-Path $env:LOCALAPPDATA "RadioTranscriber"
 $settings = Join-Path $appData "settings.json"
 $alerts   = Join-Path $appData "alerts_config.json"
-$root     = "C:\_RadiotoWeb\transcriber-cs\Radio-Data"
+$root     = "C:\_RadiotoWeb\dScribe\Radio-Data"
 
 $source   = Join-Path $root "Transcribed\20260814_220933State_of_Colorado_DTRS_El_Paso_T-Control__TO_2522_FROM_699943.mp3"
 $testName = "20260816_120000AlertE2E__TO_2522_FROM_699943.mp3"
