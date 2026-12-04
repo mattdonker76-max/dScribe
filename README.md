@@ -67,6 +67,13 @@ dotnet run --project src\RadioTranscriber.EngineProto -- --check-system
 
 Real recordings are public-safety radio traffic and are never committed. The test suite uses synthetic audio fixtures only. All transcription and storage happen on the local machine.
 
+## Development history
+
+- **Before:** a working Python version of the tool, which this C# app replaces.
+- **11-16 August 2026:** the C# / WinUI 3 rewrite began. The commits from those days cover the Whisper engine prototype and benchmark, model management, the dashboard, data protection at session end and the DCW branding.
+- **Late August to November 2026:** development continued on my own PC without being pushed. That work, mainly the reworked recovery sweep and processing pipeline, was committed in one go on 2 December 2026.
+- **December 2026:** published on GitHub. From here on, the commit history is complete.
+
 ## Licence
 
 No licence has been chosen yet (Apache-2.0 is intended), so the code is currently all rights reserved. You're welcome to read it. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the components it uses.
